@@ -14,11 +14,11 @@ const routes = {
   '/lubu.webp': ['lubu.webp', 'image/webp'],
   '/heroes/cao.webp': ['heroes/cao.webp', 'image/webp'],
   '/heroes/guan.webp': ['heroes/guan.webp', 'image/webp'],
-  '/heroes/liu.svg': ['heroes/liu.svg', 'image/svg+xml; charset=utf-8'],
-  '/heroes/zhuge.svg': ['heroes/zhuge.svg', 'image/svg+xml; charset=utf-8'],
-  '/heroes/sima.svg': ['heroes/sima.svg', 'image/svg+xml; charset=utf-8'],
-  '/heroes/zhang.svg': ['heroes/zhang.svg', 'image/svg+xml; charset=utf-8'],
-  '/heroes/diao.svg': ['heroes/diao.svg', 'image/svg+xml; charset=utf-8']
+  '/heroes/liu.webp': ['heroes/liu.webp', 'image/webp'],
+  '/heroes/zhuge.webp': ['heroes/zhuge.webp', 'image/webp'],
+  '/heroes/sima.webp': ['heroes/sima.webp', 'image/webp'],
+  '/heroes/zhang.webp': ['heroes/zhang.webp', 'image/webp'],
+  '/heroes/diao.webp': ['heroes/diao.webp', 'image/webp']
 };
 const PORT=Number(process.env.PORT||4318);
 const DATA=process.env.SANGUO_DATA_DIR||path.join(__dirname,'data');

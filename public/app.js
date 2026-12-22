@@ -112,7 +112,7 @@ function playSkillScene(kind, manual = false, day = null) {
       call = `${pair} 未同投一人 · 票数照计`;
     }
     theme = 'theme-diao';
-    aria = '月下烟霞与双蝶意象中的貂蝉';
+    aria = '汉韵高髻、身披烟霞绛紫纱衣的貂蝉';
   } else if (kind === 'liu') {
     if (!vote?.saved || !vote?.executed) return;
     const liu = person(vote.executed);
@@ -122,7 +122,7 @@ function playSkillScene(kind, manual = false, day = null) {
     quote = '既同席谋国，安忍独生！';
     call = `刘备代 ${heroName(vote.saved)} 出局（刘备为${camp}，${heroName(vote.saved)} 身份仍隐）`;
     theme = 'theme-liu';
-    aria = '苍松玉佩与双剑意象中的刘备';
+    aria = '青玉发冠、身着翠绿织金蜀锦的刘备';
   } else if (kind === 'cao') {
     if (!state?.council?.doubleVoter && !manual) return;
     kicker = '乱世雄主 · 曹操';

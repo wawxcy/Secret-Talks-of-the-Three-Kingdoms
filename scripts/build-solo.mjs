@@ -7,11 +7,11 @@ const heroAssets = [
   ['/lubu.webp', 'public/lubu.webp', 'image/webp'],
   ['/heroes/cao.webp', 'public/heroes/cao.webp', 'image/webp'],
   ['/heroes/guan.webp', 'public/heroes/guan.webp', 'image/webp'],
-  ['/heroes/liu.svg', 'public/heroes/liu.svg', 'image/svg+xml'],
-  ['/heroes/zhuge.svg', 'public/heroes/zhuge.svg', 'image/svg+xml'],
-  ['/heroes/sima.svg', 'public/heroes/sima.svg', 'image/svg+xml'],
-  ['/heroes/zhang.svg', 'public/heroes/zhang.svg', 'image/svg+xml'],
-  ['/heroes/diao.svg', 'public/heroes/diao.svg', 'image/svg+xml']
+  ['/heroes/liu.webp', 'public/heroes/liu.webp', 'image/webp'],
+  ['/heroes/zhuge.webp', 'public/heroes/zhuge.webp', 'image/webp'],
+  ['/heroes/sima.webp', 'public/heroes/sima.webp', 'image/webp'],
+  ['/heroes/zhang.webp', 'public/heroes/zhang.webp', 'image/webp'],
+  ['/heroes/diao.webp', 'public/heroes/diao.webp', 'image/webp']
 ];
 const [template, css, rules, adapter, app, manifest, ...artData] = await Promise.all([
   read('public/index.html'), read('public/styles.css'),

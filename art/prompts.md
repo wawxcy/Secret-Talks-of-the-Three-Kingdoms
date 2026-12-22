@@ -9,16 +9,16 @@
 | 吕布 | `lv` | `#b67d82` | `public/lubu.webp` | 已完成 `art/lubu/lubu.png` |
 | 关羽 | `guan` | `#85a391` | `public/heroes/guan.webp` | 已完成 `art/guan/guan.png` |
 | 曹操 | `cao` | `#bf7856` | `public/heroes/cao.webp` | 已完成 `art/cao/cao.png` |
-| 刘备 | `liu` | `#78a889` | `public/heroes/liu.svg`（国风意象画） | 待配额重置后补齐写实立绘 |
-| 诸葛亮 | `zhuge` | `#8ca4ce` | `public/heroes/zhuge.svg`（国风意象画） | 待配额重置后补齐写实立绘 |
-| 司马懿 | `sima` | `#a899bc` | `public/heroes/sima.svg`（国风意象画） | 待配额重置后补齐写实立绘 |
-| 张飞 | `zhang` | `#bd9a67` | `public/heroes/zhang.svg`（国风意象画） | 待配额重置后补齐写实立绘 |
-| 貂蝉 | `diao` | `#c093ad` | `public/heroes/diao.svg`（国风意象画） | 待配额重置后补齐写实立绘 |
+| 刘备 | `liu` | `#78a889` | `public/heroes/liu.webp` | 已完成 `art/liu/liu.png` |
+| 诸葛亮 | `zhuge` | `#8ca4ce` | `public/heroes/zhuge.webp` | 已完成 `art/zhuge/zhuge.png` |
+| 司马懿 | `sima` | `#a899bc` | `public/heroes/sima.webp` | 已完成 `art/sima/sima.png` |
+| 张飞 | `zhang` | `#bd9a67` | `public/heroes/zhang.webp` | 已完成 `art/zhang/zhang.png` |
+| 貂蝉 | `diao` | `#c093ad` | `public/heroes/diao.webp` | 已完成 `art/diao/diao.png` |
 
-## 后续无缝升级写实立绘
+## 资源更新流程
 
-1. 按下方提示词生成 1:1 写实国风 PNG，保存到 `art/<id>/<id>.png`。
-2. 运行 `python scripts/build-art.py` 自动缩放至 768×768 并压制为 `public/heroes/<id>.webp` 与 `online/public/heroes/<id>.webp`。
+1. 全部八将原画已归档，五将补充记录见[实际生成提示词和原画](prompts-five.md)，网页端与离线单文件已全部切换为轻量 WebP 立绘。
+2. 若后续重绘任意武将，替换 `art/<id>/<id>.png` 后运行 `python scripts/build-art.py` 即可重新压制 `public/heroes/<id>.webp` 与 `online/public/heroes/<id>.webp`。
 3. 运行 `npm run solo` 与 `npm run verify` 更新离线入口并核验三端一致。
 
 ## 五将写实立绘提示词模板（与 `lubu.png` 同风格）
