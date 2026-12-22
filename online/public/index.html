@@ -24,6 +24,20 @@
       <div class="duel-time" aria-hidden="true"></div>
     </div>
   </dialog>
+  <dialog id="skill-scene" aria-labelledby="skill-title" aria-describedby="skill-quote">
+    <div class="skill-print" id="skill-print">
+      <div class="skill-art" id="skill-art" role="img" aria-label=""></div>
+      <div class="skill-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="skill-verse">
+        <div class="brush-kicker" id="skill-kicker"></div>
+        <h2 id="skill-title"></h2>
+        <p id="skill-quote"></p>
+        <div class="skill-call" id="skill-call"></div>
+      </div>
+      <button id="skill-skip" data-action="skip-skill-scene" autofocus>跳过 <span aria-hidden="true">››</span></button>
+      <div class="skill-time" aria-hidden="true"></div>
+    </div>
+  </dialog>
   <dialog id="rules"><div class="dialog-head"><div><span class="eyebrow">FIELD MANUAL</span><h2>会盟手札</h2></div><button data-action="close-rules" class="icon-button" aria-label="关闭规则">×</button></div><div id="rules-content"></div></dialog>
   <dialog id="confirm-dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-text"></p><div class="button-row"><button id="confirm-cancel" class="secondary">取消</button><button id="confirm-ok" class="primary">确认</button></div></dialog>
 </body>

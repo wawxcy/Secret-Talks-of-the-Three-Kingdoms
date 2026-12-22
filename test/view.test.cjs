@@ -49,10 +49,14 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
       addEventListener(name, listener) { handlers[name] = listener; }
     };
   };
-  const dialog = makeDialog(), scene = makeDialog();
+  const dialog = makeDialog(), scene = makeDialog(), skillDialog = makeDialog();
   const toast = {classList: {toggle() {}}};
+  const skillPrint = {className: ''}, skillArt = {setAttribute() {}}, skillTitle = {}, skillQuote = {}, skillCall = {}, skillKicker = {}, skillSkip = {focus() {}};
   const nodes = {'#app': root, '#toast': toast, '#confirm-dialog': dialog, '#confirm-ok': {},
     '#duel-scene': scene, '#duel-opponent': {}, '#duel-skip': {focus() {}},
+    '#skill-scene': skillDialog, '#skill-print': skillPrint, '#skill-art': skillArt,
+    '#skill-kicker': skillKicker, '#skill-title': skillTitle, '#skill-quote': skillQuote,
+    '#skill-call': skillCall, '#skill-skip': skillSkip,
     '#confirm-cancel': {}, '#confirm-title': {}, '#confirm-text': {}};
   const document = {hidden: false, addEventListener, querySelector: selector => nodes[selector] ?? null};
   let offline = false;
@@ -78,11 +82,15 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
     get html() { return root.innerHTML; },
     get toast() { return toast.textContent; },
     get playing() { return scene.open; },
+    get skillPlaying() { return skillDialog.open; },
+    get skillTitle() { return skillTitle.textContent; },
+    get skillCall() { return skillCall.textContent; },
     get opponent() { return nodes['#duel-opponent'].textContent; },
     poll() { return events.poll(); },
     setOffline(value) { offline = value; },
     click(action, extra = {}) {
       if (action === 'skip-duel') assert.ok(scene.open, '当前没有搦战演出可以跳过');
+      else if (action === 'skip-skill-scene') assert.ok(skillDialog.open, '当前没有技能演出可以跳过');
       else assert.ok(ui.html.includes(`data-action="${action}"`), `未显示按钮 ${action}`);
       return events.click({target: {closest: () => ({dataset: {action, ...extra}})}});
     },
@@ -623,4 +631,75 @@ test('末夜直接判胜，复盘日期与票簿联动，撤销后公共视图�
   await ui.visibility(false);
   assert.match(ui.html, /夜间行动/);
   assert.doesNotMatch(ui.html, /执行暗杀|终局复盘|实况 ·|成功阻断技能/);
+});
+
+test('V0.6 八将立绘卡、昼夜氛围、密函情报提示、挟令/离间/共患难演出与逐张揭票完整联动', async () => {
+  const {room, cao, liu, zhuge, guan, lv, diao} = night();
+  act(room, zhuge, {type:'night', useSkill:true, targets:[cao.id, liu.id]});
+  teamChoice(room, cao, room.players[5]);
+  const ui = await screen(room, zhuge);
+  assert.match(ui.html, /data-mood="night"/);
+  assert.match(ui.html, /hero-cao.*hero-liu.*hero-zhuge.*hero-sima.*hero-guan.*hero-zhang.*hero-lv.*hero-diao/s);
+  assert.match(ui.html, /secret-envelope/);
+  // 天亮进入军议：切换白天氛围，密函显示新情报金点但仍不泄露正文
+  act(room, null, {type:'next', force:true});
+  await ui.poll();
+  assert.match(ui.html, /data-mood="day"/);
+  assert.match(ui.html, /收到第 1 夜私密情报/);
+  assert.doesNotMatch(ui.html, /阵营不同/);
+  // 曹操发动挟令：实时弹出挟令演出，席位卡挂挟令×2徽章
+  act(room, cao, {type:'skill'});
+  await ui.poll();
+  assert.equal(ui.skillPlaying, true);
+  assert.equal(ui.skillTitle, '挟令');
+  assert.match(ui.html, /挟令 ×2/);
+  await ui.click('skip-skill-scene');
+  assert.equal(ui.skillPlaying, false);
+  // 首投锁票并由貂蝉发动离间命中：弹出离间演出，同时票簿启动逐张揭票并支持展开与回看
+  act(room, null, {type:'next'});
+  for (const p of room.players) if (p.alive) act(room, p, {type:'vote', target: p === diao ? guan.id : lv.id});
+  act(room, null, {type:'next'});
+  assert.equal(room.phase, 'diaochan');
+  act(room, diao, {type:'skill', targets:[cao.id, liu.id]});
+  await ui.poll();
+  assert.equal(ui.skillPlaying, true);
+  assert.equal(ui.skillTitle, '离间');
+  assert.match(ui.skillCall, /同投 吕布/);
+  assert.match(ui.html, /panel ledger revealing/);
+  await ui.click('skip-skill-scene');
+  await ui.click('skip-reveal');
+  assert.doesNotMatch(ui.html, /panel ledger revealing/);
+  // 回看离间演出
+  await ui.click('replay-skill', {kind:'diao', day:'1'});
+  assert.equal(ui.skillPlaying, true);
+  await ui.click('skip-skill-scene');
+  // 刘备发动共患难替死：弹出共患难演出并强调被救者身份仍隐
+  assert.equal(room.phase, 'rescue');
+  act(room, liu, {type:'skill'});
+  await ui.poll();
+  assert.equal(ui.skillPlaying, true);
+  assert.equal(ui.skillTitle, '共患难');
+  assert.match(ui.skillCall, /身份仍隐/);
+  await ui.click('skip-skill-scene');
+  // 音效静音切换正常
+  assert.match(ui.html, /data-action="toggle-sfx" aria-pressed="true"/);
+  await ui.click('toggle-sfx');
+  assert.match(ui.html, /data-action="toggle-sfx" aria-pressed="false"/);
+});
+
+test('V0.6 减少动态效果时不自动弹出挟令/离间/共患难演出，也不启用逐张揭票动画', async () => {
+  const {room, cao, liu, lv, diao} = night();
+  teamChoice(room, cao, room.players[5]);
+  act(room, null, {type:'next', force:true});
+  const ui = await screen(room, lv, {reducedMotion:true});
+  act(room, cao, {type:'skill'});
+  await ui.poll();
+  assert.equal(ui.skillPlaying, false);
+  act(room, null, {type:'next'});
+  for (const p of room.players) if (p.alive) act(room, p, {type:'vote', target: lv.id});
+  act(room, null, {type:'next'});
+  act(room, diao, {type:'skill', targets:[cao.id, liu.id]});
+  await ui.poll();
+  assert.equal(ui.skillPlaying, false);
+  assert.doesNotMatch(ui.html, /panel ledger revealing/);
 });

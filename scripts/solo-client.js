@@ -77,9 +77,9 @@ const roomClient = (() => {
       game.action(fresh, game.authenticate(fresh, fresh.hostToken), {type: 'demoFill'});
       return begin(fresh);
     },
-    async createAuto(name, practice = false) {
+    async createAuto(name, practice = false, smartBots = true) {
       if (practice !== true) throw demoOnly();
-      return begin(game.createAutoRoom(name, true));
+      return begin(game.createAutoRoom(name, true, smartBots !== false));
     },
     read,
     step: ({gameNo, day, phase, stepId}) => ({gameNo, day, phase, stepId}),

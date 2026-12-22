@@ -11,7 +11,14 @@ const routes = {
   '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
-  '/lubu.webp': ['lubu.webp', 'image/webp']
+  '/lubu.webp': ['lubu.webp', 'image/webp'],
+  '/heroes/cao.webp': ['heroes/cao.webp', 'image/webp'],
+  '/heroes/guan.webp': ['heroes/guan.webp', 'image/webp'],
+  '/heroes/liu.svg': ['heroes/liu.svg', 'image/svg+xml; charset=utf-8'],
+  '/heroes/zhuge.svg': ['heroes/zhuge.svg', 'image/svg+xml; charset=utf-8'],
+  '/heroes/sima.svg': ['heroes/sima.svg', 'image/svg+xml; charset=utf-8'],
+  '/heroes/zhang.svg': ['heroes/zhang.svg', 'image/svg+xml; charset=utf-8'],
+  '/heroes/diao.svg': ['heroes/diao.svg', 'image/svg+xml; charset=utf-8']
 };
 const PORT=Number(process.env.PORT||4318);
 const DATA=process.env.SANGUO_DATA_DIR||path.join(__dirname,'data');
@@ -71,7 +78,7 @@ function createRoom(data) {
     if (previous) return previous;
   }
   if (rooms.size >= 100) throw new game.GameError('本机房间数量已达上限，请清理历史存档');
-  const room = data.auto === true ? game.createAutoRoom(data.hostName, data.practice === true) : game.createRoom(data.hostName);
+  const room = data.auto === true ? game.createAutoRoom(data.hostName, data.practice === true, data.smartBots === true) : game.createRoom(data.hostName);
   room.code = newCode();
   room.createReceipt = requestId;
   if (!room.auto && data.demo) game.action(room, {host: true, player: null}, {type: 'demoFill'});

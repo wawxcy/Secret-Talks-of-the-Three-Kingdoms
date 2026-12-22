@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 768" width="768" height="768">
+  <defs>
+    <radialGradient id="bg" cx="38%" cy="40%" r="72%">
+      <stop offset="0%" stop-color="#3c304c"/>
+      <stop offset="50%" stop-color="#1d1826"/>
+      <stop offset="100%" stop-color="#0b0910"/>
+    </radialGradient>
+    <radialGradient id="eyeGlow" cx="43%" cy="38%" r="34%">
+      <stop offset="0%" stop-color="#cbb7e6" stop-opacity=".35"/>
+      <stop offset="58%" stop-color="#a899bc" stop-opacity=".1"/>
+      <stop offset="100%" stop-color="#a899bc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fadeR" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="52%" stop-color="#0b0910" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#0b0910" stop-opacity=".95"/>
+    </linearGradient>
+    <linearGradient id="plum" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e5daf5"/>
+      <stop offset="50%" stop-color="#a899bc"/>
+      <stop offset="100%" stop-color="#534469"/>
+    </linearGradient>
+    <filter id="ink" x="-15%" y="-15%" width="130%" height="130%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.016" numOctaves="3" seed="37" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="18" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+  <rect width="768" height="768" fill="url(#bg)"/>
+  <ellipse cx="326" cy="296" rx="280" ry="250" fill="url(#eyeGlow)"/>
+  <!-- 暗棋纵横格（隐忍谋局） -->
+  <g stroke="#b6a5cf" stroke-width="1" opacity=".12">
+    <path d="M90 140 H520 M90 210 H520 M90 280 H520 M90 350 H520 M90 420 H520 M90 490 H520"/>
+    <path d="M140 100 V540 M210 100 V540 M280 100 V540 M350 100 V540 M420 100 V540 M490 100 V540"/>
+  </g>
+  <!-- 暗雾墨浪 -->
+  <g opacity=".45" filter="url(#ink)">
+    <path d="M-20 560 Q180 430 370 500 T768 460 L768 768 L-20 768 Z" fill="#0c0912"/>
+  </g>
+  <!-- 孤月与玄鹰展翼 -->
+  <g transform="translate(328,308)">
+    <circle cx="-6" cy="-16" r="142" fill="#2c233a" fill-opacity=".55" stroke="url(#plum)" stroke-width="1.6" opacity=".55"/>
+    <path d="M-196 -28 C-138 -94 -64 -92 -12 -32 C34 -92 114 -96 186 -34 C122 -24 72 8 36 52 C14 26 -14 26 -36 52 C-74 8 -126 -20 -196 -28 Z" fill="#130f1c" stroke="url(#plum)" stroke-width="2.4" opacity=".9"/>
+    <path d="M-162 -16 C-112 -52 -58 -48 -18 -8 M162 -16 C112 -52 58 -48 18 -8" stroke="#dcd0f0" stroke-width="1.4" fill="none" opacity=".45"/>
+    <!-- 鹰视冷目 -->
+    <g transform="translate(0,48)">
+      <path d="M-98 0 Q0 -56 98 0 Q0 56 -98 0 Z" fill="#191324" stroke="url(#plum)" stroke-width="2.4"/>
+      <circle r="28" fill="#5e4b7a" stroke="#e9dff8" stroke-width="2"/>
+      <circle r="11" fill="#0d0914"/>
+      <circle cx="9" cy="-8" r="4.5" fill="#fff7ff"/>
+    </g>
+    <!-- 黑白暗棋两枚 -->
+    <circle cx="-116" cy="146" r="16" fill="#0f0c16" stroke="#9d8cb5" stroke-width="2"/>
+    <circle cx="92" cy="134" r="14" fill="#d9cef0" opacity=".75"/>
+  </g>
+  <rect width="768" height="768" fill="url(#fadeR)"/>
+</svg>

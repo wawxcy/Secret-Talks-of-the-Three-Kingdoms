@@ -45,7 +45,7 @@ async function create(db, data) {
   const requestId = data.requestId === undefined ? hex(16) : entryRequestId(data);
   await db.prepare('DELETE FROM rooms WHERE updated_at<?').bind(Date.now() - EXPIRE_MS).run();
   await db.prepare('DELETE FROM rate_limits WHERE expires_at<?').bind(Date.now() - 600000).run();
-  const room = data.auto === true ? game.createAutoRoom(data.hostName, data.practice === true) : game.createRoom(data.hostName);
+  const room = data.auto === true ? game.createAutoRoom(data.hostName, data.practice === true, data.smartBots === true) : game.createRoom(data.hostName);
   room.createReceipt = requestId;
   room.inviteKey = hex(24);
   if (!room.auto && data.demo) game.action(room, {host: true, player: null}, {type: 'demoFill'});

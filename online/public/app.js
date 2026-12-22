@@ -22,26 +22,133 @@ const hasOrders = () => state?.rulesVersion === currentRules;
 const allDemo = () => isHost() && state.players.length === 8 && state.players.every(p => p.simulated);
 const activeDuel = () => ['discussion','voting','diaochan','defense','revote','rescue'].includes(state?.phase) && state.council?.duel;
 const scene = $('#duel-scene');
+const skillScene = $('#skill-scene');
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-let sceneTimer, resumeOnly = false, lastSync = 0, serverOffset = 0;
+let sceneTimer, skillTimer, revealTimer, resumeOnly = false, lastSync = 0, serverOffset = 0;
+let revealTallyId = null, muted = false;
+try { muted = window.localStorage?.getItem('miyi.mute') === '1'; } catch {}
+
+// 零依赖 Web Audio API 国风氛围音效（无外部音频文件，完整兼容离线单文件 CSP）
+const sfx = (() => {
+  let ctx = null;
+  function ensureCtx() {
+    if (muted || reducedMotion?.matches) return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!ctx) { try { ctx = new AudioCtx(); } catch { return null; } }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function tone(freq, dur, type = 'sine', gain = 0.06, delay = 0, endFreq = null) {
+    const c = ensureCtx();
+    if (!c) return;
+    const t = c.currentTime + delay;
+    const osc = c.createOscillator(), amp = c.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.linearRampToValueAtTime(gain, t + 0.015);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(amp); amp.connect(c.destination);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  }
+  return {
+    play(kind) {
+      if (muted || reducedMotion?.matches) return;
+      try {
+        if (kind === 'drum') { tone(118, 0.42, 'sine', 0.1, 0, 48); tone(82, 0.36, 'triangle', 0.05, 0.16, 42); }
+        else if (kind === 'chime') { tone(523.25, 0.55, 'triangle', 0.05, 0); tone(659.25, 0.65, 'sine', 0.04, 0.09); }
+        else if (kind === 'slash') { tone(392, 0.28, 'sawtooth', 0.04, 0, 196); tone(587.3, 0.42, 'triangle', 0.055, 0.06); }
+        else if (kind === 'silk') { tone(440, 0.48, 'sine', 0.05, 0, 493.88); tone(659.25, 0.52, 'triangle', 0.04, 0.1); }
+        else if (kind === 'paper') { tone(740, 0.09, 'triangle', 0.03, 0, 420); }
+        else if (kind === 'wood') { tone(310, 0.1, 'triangle', 0.05, 0, 160); }
+        else if (kind === 'victory') { tone(392, 0.45, 'triangle', 0.05, 0); tone(523.25, 0.5, 'triangle', 0.05, 0.12); tone(659.25, 0.72, 'sine', 0.055, 0.24); }
+      } catch {}
+    }
+  };
+})();
 
 // Presentation stays outside #app: unrelated room updates cannot restart the scene.
 function closeDuel() {
   clearTimeout(sceneTimer);
-  if (scene.open) scene.close();
+  if (scene?.open) scene.close();
 }
+function closeSkillScene() {
+  clearTimeout(skillTimer);
+  if (skillScene?.open) skillScene.close();
+}
+function closeScenes() { closeDuel(); closeSkillScene(); }
 function playDuel(manual = false) {
   const pair = activeDuel();
-  if (!pair || scene.open || confirmResolve || $('#rules')?.open || document.hidden) return;
+  if (!pair || !scene || scene.open || skillScene?.open || confirmResolve || $('#rules')?.open || document.hidden) return;
   const still = reducedMotion?.matches;
   if (still && !manual) return;
   $('#duel-opponent').textContent = heroName(pair[1]);
   $('#duel-skip').textContent = still ? '返回军议' : '跳过 ››';
+  sfx.play('slash');
   scene.showModal();
   if (!still) sceneTimer = setTimeout(closeDuel, 2350);
 }
-scene.addEventListener('cancel', () => clearTimeout(sceneTimer));
-reducedMotion?.addEventListener?.('change', closeDuel);
+function playSkillScene(kind, manual = false, day = null) {
+  if (!skillScene || skillScene.open || scene?.open || confirmResolve || $('#rules')?.open || document.hidden) return;
+  const still = reducedMotion?.matches;
+  if (still && !manual) return;
+  const records = state?.voteHistory?.length ? state.voteHistory : (state?.lastVote ? [state.lastVote] : []);
+  const vote = day != null ? records.find(r => r.day === day) : state?.lastVote;
+  let kicker = '', title = '', quote = '', call = '', theme = '', aria = '', sound = 'silk';
+  if (kind === 'diao') {
+    const d = vote?.diaochan;
+    if (!d) return;
+    const pair = d.targets.map(id => heroName(id)).join(' 与 ');
+    kicker = '月下离间 · 貂蝉';
+    title = '离间';
+    if (d.hit) {
+      const after = vote.counts[d.target];
+      quote = '一言动千钧，双票化虚无。';
+      call = `${pair} 同投 ${heroName(d.target)} · 总票数 ${after + 1} → ${after}`;
+    } else {
+      quote = '月下轻试，惜未成隙。';
+      call = `${pair} 未同投一人 · 票数照计`;
+    }
+    theme = 'theme-diao';
+    aria = '月下烟霞与双蝶意象中的貂蝉';
+  } else if (kind === 'liu') {
+    if (!vote?.saved || !vote?.executed) return;
+    const liu = person(vote.executed);
+    const camp = liu?.faction === 'spy' ? '内应' : '盟军';
+    kicker = '仁义之主 · 刘备';
+    title = '共患难';
+    quote = '既同席谋国，安忍独生！';
+    call = `刘备代 ${heroName(vote.saved)} 出局（刘备为${camp}，${heroName(vote.saved)} 身份仍隐）`;
+    theme = 'theme-liu';
+    aria = '苍松玉佩与双剑意象中的刘备';
+  } else if (kind === 'cao') {
+    if (!state?.council?.doubleVoter && !manual) return;
+    kicker = '乱世雄主 · 曹操';
+    title = '挟令';
+    quote = '奉天子以令不臣，此票重逾千钧！';
+    call = '曹操发动挟令 · 本日首投一票计两票（弃票计零票）';
+    theme = 'theme-cao';
+    aria = '玄冠暗金甲胄的曹操';
+    sound = 'slash';
+  } else return;
+  const print = $('#skill-print');
+  if (print) print.className = `skill-print ${theme}`;
+  const art = $('#skill-art');
+  if (art) art.setAttribute('aria-label', aria);
+  $('#skill-kicker').textContent = kicker;
+  $('#skill-title').textContent = title;
+  $('#skill-quote').textContent = quote;
+  $('#skill-call').textContent = call;
+  $('#skill-skip').textContent = still ? '返回战局' : '跳过 ››';
+  sfx.play(sound);
+  skillScene.showModal();
+  if (!still) skillTimer = setTimeout(closeSkillScene, 2600);
+}
+scene?.addEventListener('cancel', () => clearTimeout(sceneTimer));
+skillScene?.addEventListener('cancel', () => clearTimeout(skillTimer));
+reducedMotion?.addEventListener?.('change', closeScenes);
 
 function quickDuel() {
   if (!allDemo() || state.phase !== 'discussion' || activeDuel()) return null;
@@ -86,7 +193,7 @@ function conceal() {
 }
 function away() {
   const redraw = hostReveal || secretReveal;
-  closeDuel();
+  closeScenes();
   if (document.hidden) resumeOnly = true;
   conceal();
   if (redraw) renderGame();
@@ -116,20 +223,46 @@ function receive(next) {
   }
   if (next.auto && next.timerPausedAt && !prev?.timerPausedAt) conceal();
   if (prev?.dealId !== next.dealId || prev?.gameNo !== next.gameNo || prev?.lastVote?.day !== next.lastVote?.day ||
-      prev?.phase !== next.phase && (prev?.phase === 'ended' || next.phase === 'ended')) ballotDay = null;
+      prev?.phase !== next.phase && (prev?.phase === 'ended' || next.phase === 'ended')) {
+    ballotDay = null;
+    revealTallyId = null;
+    clearTimeout(revealTimer);
+  }
+  const newTally = live && !reducedMotion?.matches && next.council?.tallyId && next.council.tallyId !== prev?.council?.tallyId &&
+    prev?.dealId === next.dealId && prev?.day === next.day && ['discussion','voting','diaochan','defense','revote'].includes(prev?.phase);
+  if (newTally) {
+    revealTallyId = next.council.tallyId;
+    clearTimeout(revealTimer);
+    const rows = (next.lastVote?.revote || next.lastVote)?.ballots?.length || 6;
+    revealTimer = setTimeout(() => { revealTallyId = null; renderGame(); }, rows * 150 + 700);
+  }
   state = next;
   renderGame();
   if (next.auto && prev && prev.stepId !== next.stepId && !document.hidden) window.scrollTo(0, 0);
-  const changed = next.council?.duelId && next.council.duelId !== prev?.council?.duelId;
-  if (!activeDuel() || changed) closeDuel();
-  // A restored save, late join or undo can contain an earlier duel. Only a live cast gets a cut-in.
-  if (live && changed && prev?.dealId === next.dealId && prev?.day === next.day &&
-      ['night','discussion'].includes(prev?.phase) && ['discussion','voting'].includes(next.phase)) playDuel();
+  const duelChanged = next.council?.duelId && next.council.duelId !== prev?.council?.duelId;
+  const doubleChanged = next.council?.doubleId && next.council.doubleId !== prev?.council?.doubleId;
+  const diaoChanged = next.council?.diaochanId && next.council.diaochanId !== prev?.council?.diaochanId;
+  const rescueChanged = next.council?.rescueId && next.council.rescueId !== prev?.council?.rescueId;
+  if (!activeDuel() || duelChanged) closeDuel();
+  if (prev?.dealId !== next.dealId || prev?.day !== next.day) closeSkillScene();
+  // A restored save, late join or undo can contain an earlier cast. Only a live cast gets a cut-in.
+  if (live && prev?.dealId === next.dealId && prev?.day === next.day) {
+    if (duelChanged && ['night','discussion'].includes(prev?.phase) && ['discussion','voting'].includes(next.phase)) playDuel();
+    else if (diaoChanged && ['discussion','voting','diaochan'].includes(prev?.phase)) playSkillScene('diao');
+    else if (rescueChanged && ['voting','diaochan','defense','revote','rescue'].includes(prev?.phase)) playSkillScene('liu');
+    else if (doubleChanged && ['night','discussion'].includes(prev?.phase) && next.phase === 'discussion') playSkillScene('cao');
+    else if (prev?.phase !== next.phase) {
+      if (next.phase === 'night') sfx.play('drum');
+      else if (next.phase === 'discussion') sfx.play('chime');
+      else if (next.phase === 'ended') sfx.play('victory');
+    }
+  }
 }
 function leave() {
-  closeDuel();
+  closeScenes();
+  clearTimeout(revealTimer);
   conceal();
-  state = session = ballotDay = null;
+  state = session = ballotDay = revealTallyId = null;
   lastAdvance = 0;
   drafts.clear();
   roomClient.remember(null);
@@ -187,9 +320,10 @@ function header(inRoom = false) {
   const mode = inRoom && state.auto ? (state.practice ? '单人练习' : isOwner() ? '房主玩家' : '玩家席') : solo ? '单人试玩' : inRoom ? (isHost() ? '主持席' : '玩家席') : '群雄会盟';
   return `<header class="topbar"><div class="brand"><div class="seal">密议</div><div><div class="brand-name">三国密议</div><div class="brand-sub">THE COUNCIL OF EIGHT</div></div></div>
     <div class="top-actions"><span class="tag">${mode} · V${version}</span>
+    <button class="secondary small sfx-btn${muted ? ' muted-off' : ''}" data-action="toggle-sfx" aria-pressed="${!muted}" title="${muted ? '开启氛围音效' : '关闭氛围音效'}">${muted ? '静音' : '音效'}</button>
     <button class="secondary small" data-action="rules"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M10 5Q7 2 2 3v12q5-1 8 2 3-3 8-2V3q-5-1-8 2Zm0 0v12"/></svg>玩法手札</button>${inRoom ? '<button class="secondary small" data-action="home">回到入口</button>' : ''}</div></header>`;
 }
-const soloNote = () => state?.practice ? '你与七个演示席 · 自动主持' : '单人试玩 · 八个演示席';
+const soloNote = () => state?.practice ? (state.smartBots ? '你与七个智能推理演示席 · 自动主持' : '你与七个演示席 · 自动主持') : '单人试玩 · 八个演示席';
 function footer() {
   return `<footer class="footer"><span>三国密议 / 八将一席，各怀心事</span><span id="connection" class="connection">${solo ? soloNote() : session ? '● 服务已连接' : '8 人局 · 6 名盟军 / 2 名内应'}</span></footer>`;
 }
@@ -235,7 +369,7 @@ function renderLanding() {
       <button type="submit" class="primary wide">创建房间并入席 ↗</button><p class="entry-note">邀请七位朋友，空位可用演示席补齐。你和其他玩家一样只看自己的密令。全员准备后自动发牌。</p></form>` :
     `<form id="create-form"><label class="field"><span>主持人称呼</span><input name="hostName" maxlength="18" value="主持人" autocomplete="nickname" required></label>
       <button type="submit" class="primary wide">创建房间 ↗</button><p class="entry-note">你是第九位主持人，邀请八名玩家入席。<br>提前约好语音通话，网页负责发牌、行动与结算。</p></form>`}
-    ${auto ? `<div class="demo-entry"><div><div class="tiny">一个人先当武将</div><div class="tiny muted">你和七个演示席，自动主持</div></div><button class="secondary small" data-action="create-practice">亲自入席</button></div>` : `<div class="demo-entry"><div><div class="tiny">一个人先走一局</div><div class="tiny muted">八个演示席自动就位，由你主持</div></div><button class="secondary small" data-action="create-demo">单人演示</button></div>`}
+    ${auto ? `<div class="demo-entry"><div><div class="tiny">一个人先当武将</div><div class="tiny muted">你和七个智能推理演示席，自动主持</div></div><button class="secondary small" data-action="create-practice">亲自入席</button></div>` : `<div class="demo-entry"><div><div class="tiny">一个人先走一局</div><div class="tiny muted">八个演示席自动就位，由你主持</div></div><button class="secondary small" data-action="create-demo">单人演示</button></div>`}
     ${room ? '' : resumes}</section></main>${footer()}</div>`;
 }
 function parseInvite(form) {
@@ -281,7 +415,7 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   const form = new FormData(event.target);
   if (event.target.id === 'create-form') return enterRoom(() => roomClient.create(form.get('hostName'), false));
-  if (event.target.id === 'auto-form') return enterRoom(() => roomClient.createAuto(form.get('name').trim()));
+  if (event.target.id === 'auto-form') return enterRoom(() => roomClient.createAuto(form.get('name').trim(), false, true));
   if (event.target.id === 'join-form') return enterRoom(async () => {
     const {code, inviteKey} = parseInvite(form), name = form.get('name').trim();
     const existing = roomClient.saved().find(s => s.code === code && s.kind === 'player' && s.name === name);
@@ -325,17 +459,21 @@ function privatePanel() {
   if (!a || state.phase === 'ended') return '';
   const p = person(a.id);
   if (state.phase === 'lobby') {
-    const hint = state.practice ? '你是 1 号玩家。七个演示席已准备，点击下方按钮随机抽取武将和阵营。'
+    const hint = state.practice ? (state.smartBots
+      ? '你是 1 号玩家。七个演示席已启用「智能推理」，会依自身情报施技、立军令状与推理投票。'
+      : '你是 1 号玩家。七个演示席已准备，点击下方按钮随机抽取武将和阵营。')
       : p.ready ? state.auto ? '等其余玩家准备好，系统就会发牌。' : '准备好了，等主持人发放身份。'
       : '请先加入朋友的语音通话，确认能听见彼此。';
+    const aiRow = state.auto && isOwner() ? `<div class="ai-toggle-row"><div><b>演示席策略 · ${state.smartBots ? '智能推理' : '基础随机'}</b><small>${state.smartBots ? '会发动武将技能、立军令状并按线索投票' : '保留技能、随机投票，适合熟悉规则'}</small></div><button class="secondary small" data-action="toggle-bot-mode">切为${state.smartBots ? '基础随机' : '智能推理'}</button></div>` : '';
     return `<section class="panel private-panel"><div class="panel-head"><h2>${esc(p.name)} · ${p.seat} 号席</h2><span class="tag active">${p.ready ? '已准备' : '待准备'}</span></div>
-      <p class="section-caption">${hint}</p><button class="${p.ready ? 'secondary' : 'primary'} wide" data-action="ready">${p.ready ? '取消准备' : '我已准备'}</button>
+      <p class="section-caption">${hint}</p>${aiRow}<button class="${p.ready ? 'secondary' : 'primary'} wide" data-action="ready">${p.ready ? '取消准备' : '我已准备'}</button>
       ${state.auto && isOwner() && state.players.length < 8 ? '<button class="secondary wide fill-bots" data-action="fill-bots">用演示席补齐空位</button>' : ''}</section>`;
   }
   const h = getHero(a.heroId);
-  const content = secretReveal ? `<div class="secret-card ${a.faction}"><span class="eyebrow">${h.name} · ${esc(p.name)}</span><div class="faction-name">${a.faction === 'ally' ? '盟军' : '内应'}</div>
-    <div class="tiny">${a.faction === 'ally' ? '找出并放逐全部内应。' : `你与 ${a.wolfTeam.filter(id => id !== a.id).map(id => esc(label(id))).join('、')} 同阵营。<br>内应人数达到或超过盟军即获胜。`}</div></div>${messages(a)}`
-    : `<div class="notice">密令已收起。请在独处时查看身份、行动与情报。</div>`;
+  const freshIntel = state.phase === 'discussion' && a.messages?.some(m => m.day === state.day);
+  const content = secretReveal ? `<div class="secret-scroll"><div class="secret-card ${a.faction}"><span class="eyebrow">${h.name} · ${esc(p.name)}</span><div class="faction-name">${a.faction === 'ally' ? '盟军' : '内应'}</div>
+    <div class="tiny">${a.faction === 'ally' ? '找出并放逐全部内应。' : `你与 ${a.wolfTeam.filter(id => id !== a.id).map(id => esc(label(id))).join('、')} 同阵营。<br>内应人数达到或超过盟军即获胜。`}</div></div>${messages(a)}</div>`
+    : `<div class="secret-envelope" data-action="toggle-secret" role="button" tabindex="0" aria-label="拆封密函"><div class="wax-seal" aria-hidden="true">密</div><div class="envelope-title">密令已收起 · 轻触拆封</div><div class="envelope-sub">请在独处时查看身份、行动与情报</div>${freshIntel ? `<div class="intel-dot"><i></i>收到第 ${state.day} 夜私密情报</div>` : ''}</div>`;
   const read = state.auto && state.phase === 'reading';
   const confirm = !read ? '' : p.readCard ? '<p class="submit-status">✓ 已读，等其他人看完密令。</p>'
     : secretReveal ? '<button class="primary wide read-card" data-action="read-card">我已读完，收起密令</button>' : '<p class="tiny gold">查看身份后，请确认已读。</p>';
@@ -466,14 +604,16 @@ function board() {
     const reveal = !p.alive || state.phase === 'ended' || hostReveal;
     const used = p.skillUsed && (h?.timing !== 'night' || hostReveal);
     const speaker = state.council?.speaker === p.id;
+    const doubled = state.council?.doubleVoter === p.id && ['discussion','voting','diaochan'].includes(state.phase);
     const role = pair && (pair[0] === p.id ? '挑战者' : pair[1] === p.id ? '应战者' : '');
     const focus = !pair ? '' : role ? 'duel-candidate' : 'duel-dim';
     const status = lobby ? (p.ready ? '已准备' : '未准备') : state.auto && state.phase === 'reading' ? (p.readCard ? '已读' : '看牌中') : !p.alive ? '已出局' : speaker ? '自辩中'
       : state.phase === 'night' ? (p.ready ? '已确认' : '待行动') : voting() ? (p.voted ? '已投票' : '待投票') : '在席';
     const badge = reveal && p.faction ? `<span class="tag ${p.faction}">${p.faction === 'ally' ? '盟军' : '内应'}</span>` : '<span class="tag">身份未明</span>';
-    return `<article class="hero-card ${!p.alive ? 'dead' : ''} ${me ? 'self' : ''} ${speaker ? 'speaking' : ''} ${focus} ${h?.id === 'lv' ? 'lv-card' : ''}" style="--hero-color:${h?.color || '#b7aa88'}">
+    const artClass = h ? `has-art hero-${h.id}${h.id === 'lv' ? ' lv-card' : ''}` : '';
+    return `<article class="hero-card ${!p.alive ? 'dead' : ''} ${me ? 'self' : ''} ${speaker ? 'speaking' : ''} ${doubled ? 'double-active' : ''} ${focus} ${artClass}" style="--hero-color:${h?.color || '#b7aa88'}">
       <span class="seat">${number} / ${role || (p.simulated ? 'DEMO' : 'SEAT')}</span><span class="card-status ${lobby && !p.ready ? 'pending' : ''}">${status}</span>
-      <div class="glyph" aria-hidden="true">${h?.id === 'lv' ? '' : h?.glyph || '将'}</div><h3 class="hero-name">${h?.name || '待亮将'}</h3>
+      <div class="glyph" aria-hidden="true">${h ? '' : '将'}</div><h3 class="hero-name">${h?.name || '待亮将'}${doubled ? '<span class="double-badge">挟令 ×2</span>' : ''}</h3>
       <div class="player-name">${esc(p.name)}${me ? '<span class="own-indicator">· 你</span>' : ''}</div>
       <div class="hero-bottom">${lobby ? `<span class="hero-skill">${p.simulated ? '演示席' : p.id === state.ownerId ? '房主' : '玩家席'}</span>${canInvite() && !me ? `<button class="text-button tiny" data-action="kick" data-id="${p.id}">移出席位</button>` : ''}` : `<span class="hero-skill">${h.skill}${used ? ' · 已用' : ''}</span>${badge}`}</div></article>`;
   }).join('');
@@ -609,11 +749,12 @@ function votingResult() {
 
   const changed = adjustment();
   const secondVotes = new Map(runoff?.ballots.map(ballot => [ballot.voter, ballot.finalTarget]));
-  const rows = vote.ballots.map(ballot => {
+  const isRevealing = !!revealTallyId && current && state.council?.tallyId === revealTallyId && !reviewing && !reducedMotion?.matches;
+  const rows = vote.ballots.map((ballot, idx) => {
     const voter = person(ballot.voter);
     const target = vote.swap ? ballot.originalTarget : ballot.finalTarget;
     const weight = ballot.weight === 2 ? `<span class="ledger-weight">${ballot.finalTarget ? '挟令 ×2' : '挟令未计票'}</span>` : '';
-    return `<tr>
+    return `<tr style="--row:${idx}">
       <th scope="row">${heroName(ballot.voter)}<small>${esc(voter?.name)}</small></th>
       <td>${choice(target, vote.forced?.includes(ballot.voter))}${vote.swap ? '' : weight}</td>
       ${vote.swap ? `<td class="${target !== ballot.finalTarget ? 'changed' : ''}">${choice(ballot.finalTarget)}${weight}</td>` : ''}
@@ -624,14 +765,16 @@ function votingResult() {
   const days = publicDays.map(record => `
     <button type="button" data-action="select-day" data-day="${esc(record.day)}" aria-pressed="${record === vote}">第 ${esc(record.day)} 日</button>
   `).join('');
-  return `<section class="panel ledger" aria-label="军议票簿">
+  const replayLiu = vote.saved ? `<button type="button" class="replay-chip" data-action="replay-skill" data-kind="liu" data-day="${esc(vote.day)}">回看共患难</button>` : '';
+  const replayDiao = vote.diaochan ? `<button type="button" class="replay-chip" data-action="replay-skill" data-kind="diao" data-day="${esc(vote.day)}">回看离间</button>` : '';
+  return `<section class="panel ledger${isRevealing ? ' revealing' : ''}" style="--rows:${vote.ballots.length}" aria-label="军议票簿">
     <div class="panel-head">
       <h2>军议票簿</h2>
-      ${!reviewing && publicDays.length > 1 ? `<div class="ledger-days" role="group" aria-label="查看日期">${days}</div>` : `<span class="tag">第 ${esc(vote.day)} 日</span>`}
+      <div class="ledger-tools">${isRevealing ? '<button type="button" class="replay-chip" data-action="skip-reveal">立即展开全部</button>' : ''}${!reviewing && publicDays.length > 1 ? `<div class="ledger-days" role="group" aria-label="查看日期">${days}</div>` : `<span class="tag">第 ${esc(vote.day)} 日</span>`}</div>
     </div>
-    <p class="ledger-result">${outcome()}</p>
+    <div class="ledger-result-bar"><p class="ledger-result">${outcome()}</p>${replayLiu}</div>
     ${totals(vote, '首投')}
-    ${changed ? `<p class="ledger-adjustment">${changed}</p>` : ''}
+    ${changed ? `<div class="ledger-adjustment"><span>${changed}</span>${replayDiao}</div>` : ''}
     ${runoff ? totals(runoff, '加投') : ''}
     <table class="vote-table" aria-label="第 ${esc(vote.day)} 日公开选票">
       <thead><tr>
@@ -708,7 +851,7 @@ function phaseNote() {
     : state.auto ? '本轮无人被放逐，稍后自动进入下一夜。' : '本轮无人被放逐。请主持人开启下一夜。';
   else if (['discussion','voting'].includes(phase)) {
     const effects = [];
-    if (council.doubleVoter) effects.push('曹操已发动挟令，首投计两票。');
+    if (council.doubleVoter) effects.push('曹操已发动挟令，首投计两票。<button type="button" class="replay-chip" data-action="replay-skill" data-kind="cao">回看挟令</button>');
     if (phase === 'discussion') {
       const dawn = [...state.logs].reverse().find(l => l.day === state.day && l.phase === 'night' && l.text.startsWith('昨夜'));
       if (dawn) effects.unshift(esc(dawn.text));
@@ -744,7 +887,7 @@ function autoGuide() {
     if (paused) buttons += '<button class="secondary small" data-action="timer-restart">重新计时</button>';
   }
   if (owner && phase === 'ended') buttons = '<button class="primary small" data-action="reset">保留席位，再开一局</button>';
-  return `<section class="auto-guide${paused ? ' paused' : ''}" aria-label="自动主持"><div class="guide-line"><b>自动主持</b><span>${line}</span></div>${buttons ? `<div class="guide-tools">${buttons}</div>` : ''}</section>`;
+  return `<section class="auto-guide${paused ? ' paused' : ''}" aria-label="自动主持"><div class="guide-line"><b>自动主持</b>${state.smartBots && state.players.some(p => p.simulated) ? '<span class="tag ai-badge">智能推理 AI</span>' : ''}<span>${line}</span></div>${buttons ? `<div class="guide-tools">${buttons}</div>` : ''}</section>`;
 }
 function logsPanel() {
   return `<section class="panel"><div class="panel-head"><h2>会盟纪事</h2><span class="tiny muted">公开记录</span></div>
@@ -759,10 +902,12 @@ function renderGame() {
   const boardPanel = `<section class="panel board-panel"><div class="panel-head"><div><h2>群雄席位</h2><div class="tiny muted">${lobby ? state.auto ? '全员准备后自动发牌' : '八人准备就绪后，由主持人发牌' : winner ? '终局亮牌 · 全部阵营已公开' : '武将公开 · 生者藏阵营 · 出局亮身份'}</div></div><span class="tag">${lobby ? '静候会盟' : '八将一席'}</span></div><div class="board">${board()}</div></section>`;
   const main = winner && state.recap ? recapPanel() + votingResult() + boardPanel
     : actionPanel() + (activeDuel() || quickDuel() ? boardPanel + ordersPanel() : ordersPanel() + boardPanel) + votingResult();
+  const mood = lobby ? 'lobby' : phase === 'ended' ? 'ended' : ['night','reading'].includes(phase) ? 'night' : ['voting','diaochan','revote','rescue'].includes(phase) ? 'vote' : 'day';
+  const moodBadge = mood === 'night' ? '<span class="mood-pill night">烛火营帐 · 夜</span>' : mood === 'day' ? '<span class="mood-pill day">八将议事 · 昼</span>' : mood === 'vote' ? '<span class="mood-pill vote">锁票决断</span>' : '';
   const focus = document.activeElement, focusId = focus?.dataset.field, selectedActor = focus?.id === 'actor-select';
-  root.innerHTML = `<div class="wrap">${header(true)}<div id="offline" class="notice danger-note" role="status" hidden>连接中断，正在找回原席位。<button class="small" data-action="retry">立即重连</button></div>
+  root.innerHTML = `<div class="wrap" data-mood="${mood}">${header(true)}<div id="offline" class="notice danger-note" role="status" hidden>连接中断，正在找回原席位。<button class="small" data-action="retry">立即重连</button></div>
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
-    <h1 class="phase-title">${esc(state.phaseName)}</h1><div class="phase-sub">${description}</div></div>
+    <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
     ${result}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
@@ -805,13 +950,20 @@ function rules() {
     <p>确定唯一放逐人选后，刘备可以替别人出局。只亮出实际出局者的阵营，然后判断胜负。军议票簿可逐日回看。</p>
     <h3>四、八将技能</h3>${state ? state.heroes.map(h => `<div class="rule-hero"><strong>${h.name} · ${h.skill}</strong><p>${esc(h.text)}</p></div>`).join('') : '<p>曹操加票、刘备替死、诸葛亮比较阵营、司马懿观察行动、关羽守护、张飞干扰、吕布限定候选、貂蝉猜票。进房后可在这里查看详细规则。</p>'}
     <h3>五、主持与演示</h3><p><strong>自动主持</strong>　全员准备后自动发牌。私下查看身份并确认已读，大家读完后进入第一夜。缺夜间行动、团队选择或选票时等待补交。收齐后最多留 5 秒修改。军议和自辩到时推进，离间和共患难逾时保留技能。房主可暂停计时或提前结束军议及本轮结算。</p>
-    <p><strong>亲自入席</strong>　单人练习时，你和七个演示席各抽一名武将。演示席随机投票，保留武将技能，内应全为演示席时会自动选定目标。收齐行动或选票后最多留 3 秒修改，军议 30 秒，演示席自辩和技能窗口各 3 秒，结算 6 秒。</p>
+    <p><strong>亲自入席与智能演示席</strong>　单人练习默认开启「智能推理」演示席：各演示席仅依据自己合法可见的公开票簿、军令状和私密查验情报，会主动发动夜间技能、立军令状、按线索投票，并在合适时机触发挟令、搦战、离间与共患难。房主在大厅阶段也可切换回「基础随机」模式。</p>
     <p><strong>人工主持</strong>　计时仅供参考。共享屏幕时使用公开视图。停止共享后可打开私密视图，选择武将代操作。撤销可回退上一步结算或公开技能，已经看到的情报无法收回。换人或重新准备后不能撤回旧局。</p>
     <p>「吕布挑战关羽」可直达首日军议。点击「发动搦战」，七名存活者都可投两人之一或弃票。回看演出只在本机播放。要挑战其他武将，请打开私密视图，选吕布代为发动。</p>
     <p>单人演示可自动填入演示席位的夜间确认与选票。想试指定技能，可在私密视图手动代填，再自动补齐。遇到离间或共患难，主持人可代为发动或选择跳过。</p>
     ${!state || hasOrders() ? '<p>军议时点「演示席立状」可让最多两名演示玩家表态。自动立状和自动投票各自随机选择，便于比较不同结果。撤销可收回上一次立状，已读到的信息无法收回。</p>' : ''}</div>`;
   $('#rules').showModal();
 }
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const el = event.target.closest?.('.secret-envelope[data-action="toggle-secret"]');
+  if (!el) return;
+  event.preventDefault();
+  el.click();
+});
 document.addEventListener('change', event => {
   const el = event.target;
   if (el.id === 'actor-select') { actorId = el.value; return renderGame(); }
@@ -828,6 +980,15 @@ document.addEventListener('click', async event => {
   const type = b.dataset.action;
   if (type === 'skip-duel') return closeDuel();
   if (type === 'replay-duel') return playDuel(true);
+  if (type === 'skip-skill-scene') return closeSkillScene();
+  if (type === 'replay-skill') return playSkillScene(b.dataset.kind, true, b.dataset.day ? Number(b.dataset.day) : null);
+  if (type === 'skip-reveal') { revealTallyId = null; clearTimeout(revealTimer); return renderGame(); }
+  if (type === 'toggle-sfx') {
+    muted = !muted;
+    try { window.localStorage?.setItem('miyi.mute', muted ? '1' : '0'); } catch {}
+    if (!muted) sfx.play('wood');
+    return state ? renderGame() : renderLanding();
+  }
   if (type === 'rules') return rules();
   if (type === 'close-rules') return $('#rules').close();
   if (type === 'toggle-secret' && secretReveal || type === 'toggle-host' && hostReveal) return away();
@@ -840,14 +1001,14 @@ document.addEventListener('click', async event => {
   if (type === 'resume') return enterRoom(() => seats[Number(b.dataset.index)]);
   if (['create-demo','create-duel','create-practice'].includes(type)) {
     if (solo && seats.length && !await confirmBox('开始新的演示', '这会替换当前标签页保存的上一局，是否继续？')) return;
-    if (type === 'create-practice') return enterRoom(() => roomClient.createAuto('练习玩家', true));
+    if (type === 'create-practice') return enterRoom(() => roomClient.createAuto('练习玩家', true, true));
     return enterRoom(() => roomClient.create('演示主持', true), type === 'create-duel');
   }
   if (!state) return;
   if (type === 'home') return leave();
   if (type === 'retry') return refresh();
   if (type === 'copy-invite') return copyInvite(Number(b.dataset.index));
-  if (type === 'toggle-secret') { secretReveal = true; return renderGame(); }
+  if (type === 'toggle-secret') { secretReveal = true; sfx.play('paper'); return renderGame(); }
   if (type === 'toggle-host') {
     if (await confirmBox('打开主持私密视图', '将显示所有阵营、私密行动与代操作面板。请先停止屏幕共享。')) {
       hostReveal = true;
@@ -866,6 +1027,7 @@ document.addEventListener('click', async event => {
       renderGame();
       return send({type:'readCard'});
     case 'fill-bots': return ask('补齐演示席', '演示席会自动准备、行动和投票。全员准备后立即发牌。', {type:'fillBots'});
+    case 'toggle-bot-mode': return send({type:'botMode', smartBots: !state.smartBots}, `演示席已切换为「${state.smartBots ? '基础随机' : '智能推理'}」`);
     case 'fast-forward': {
       const action = {type:'fastForward'};
       if (onePlayer()) return send(action);
@@ -904,7 +1066,7 @@ document.addEventListener('click', async event => {
     if (!f.attackTarget || !f.executor) return toast('请选择目标和执行者');
     return send({type:'attack', ...acting, attackTarget:f.attackTarget, executor:f.executor, expectedAttackRevision:f.attackRevision}, '已提交团队选择');
   }
-  if (type === 'submit-vote') return send({type:'vote', ...acting, target:f.voteTarget || null}, '选票已提交，锁定前可以修改');
+  if (type === 'submit-vote') { sfx.play('wood'); return send({type:'vote', ...acting, target:f.voteTarget || null}, '选票已提交，锁定前可以修改'); }
   if (type === 'declare') {
     const data = {type, ...acting, kind:f.orderKind, target:f.orderKind === 'abstain' ? null : f.orderTarget};
     if (data.kind !== 'abstain' && !orderTargets(data.kind, a.id).includes(data.target)) return toast('请重新选择立状目标');

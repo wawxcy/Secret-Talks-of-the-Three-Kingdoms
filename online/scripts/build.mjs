@@ -14,7 +14,19 @@ for (const [route, file, mime] of [
 ]) {
   assets[route] = {body: await readFile(path.join(root, 'public', file), 'utf8'), mime: mime + '; charset=utf-8'};
 }
-assets['/lubu.webp'] = {base64: await readFile(path.join(root, 'public', 'lubu.webp'), 'base64'), mime: 'image/webp'};
+for (const [route, file, mime] of [
+  ['/lubu.webp', 'lubu.webp', 'image/webp'],
+  ['/heroes/cao.webp', 'heroes/cao.webp', 'image/webp'],
+  ['/heroes/guan.webp', 'heroes/guan.webp', 'image/webp'],
+  ['/heroes/liu.svg', 'heroes/liu.svg', 'image/svg+xml; charset=utf-8'],
+  ['/heroes/zhuge.svg', 'heroes/zhuge.svg', 'image/svg+xml; charset=utf-8'],
+  ['/heroes/sima.svg', 'heroes/sima.svg', 'image/svg+xml; charset=utf-8'],
+  ['/heroes/zhang.svg', 'heroes/zhang.svg', 'image/svg+xml; charset=utf-8'],
+  ['/heroes/diao.svg', 'heroes/diao.svg', 'image/svg+xml; charset=utf-8']
+]) {
+  if (mime.startsWith('image/svg')) assets[route] = {body: await readFile(path.join(root, 'public', file), 'utf8'), mime};
+  else assets[route] = {base64: await readFile(path.join(root, 'public', file), 'base64'), mime};
+}
 const handler=await readFile(path.join(root,'worker','handler.mjs'),'utf8');
 const bundle=`const game=${engine};\nconst VERSION=${JSON.stringify(version)};\nconst ASSETS=${JSON.stringify(assets)};\n${handler}`;
 await mkdir(path.join(root,'dist','server'),{recursive:true});await mkdir(path.join(root,'dist','.openai'),{recursive:true});

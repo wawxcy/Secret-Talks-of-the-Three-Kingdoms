@@ -120,7 +120,7 @@ const roomClient = (() => {
     info: () => request('/api/info'),
     read: seat => request('/api/rooms/' + seat.code, seat),
     create: (hostName, demo) => post('/api/rooms', {hostName, demo}),
-    createAuto: (name, practice = false) => post('/api/rooms', {hostName: name, auto: true, practice}),
+    createAuto: (name, practice = false, smartBots = true) => post('/api/rooms', {hostName: name, auto: true, practice, smartBots}),
     join: (code, name, inviteKey) => post(`/api/rooms/${code}/join`, {name, inviteKey}),
     action: (seat, data, expected) => post(`/api/rooms/${seat.code}/action`, {...data, expected}, seat)
   };

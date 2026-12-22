@@ -3,9 +3,20 @@ import {webEngine} from '../online/scripts/engine.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = (name, encoding = 'utf8') => readFile(new URL(name, root), encoding);
-const [template, css, portrait, rules, adapter, app, manifest] = await Promise.all([
-  read('public/index.html'), read('public/styles.css'), read('public/lubu.webp', 'base64'),
-  read('game.cjs'), read('scripts/solo-client.js'), read('public/app.js'), read('package.json')
+const heroAssets = [
+  ['/lubu.webp', 'public/lubu.webp', 'image/webp'],
+  ['/heroes/cao.webp', 'public/heroes/cao.webp', 'image/webp'],
+  ['/heroes/guan.webp', 'public/heroes/guan.webp', 'image/webp'],
+  ['/heroes/liu.svg', 'public/heroes/liu.svg', 'image/svg+xml'],
+  ['/heroes/zhuge.svg', 'public/heroes/zhuge.svg', 'image/svg+xml'],
+  ['/heroes/sima.svg', 'public/heroes/sima.svg', 'image/svg+xml'],
+  ['/heroes/zhang.svg', 'public/heroes/zhang.svg', 'image/svg+xml'],
+  ['/heroes/diao.svg', 'public/heroes/diao.svg', 'image/svg+xml']
+];
+const [template, css, rules, adapter, app, manifest, ...artData] = await Promise.all([
+  read('public/index.html'), read('public/styles.css'),
+  read('game.cjs'), read('scripts/solo-client.js'), read('public/app.js'), read('package.json'),
+  ...heroAssets.map(([, file]) => read(file, 'base64'))
 ]);
 const {version} = JSON.parse(manifest);
 const script = `(() => {
@@ -18,11 +29,18 @@ ${app}
 
 // Only trusted build inputs are included. No active seats, server data, or HTTP client.
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
-const styles = css.replace(/url\(\s*['"]?\/lubu\.webp['"]?\s*\)/, () => `url('data:image/webp;base64,${portrait}')`);
-if (styles === css || styles.includes('/lubu.webp') || /<\/style/i.test(styles)) throw Error('请核对吕布立绘的样式路径');
+let styles = css;
+for (let i = 0; i < heroAssets.length; i++) {
+  const [urlPath, , mime] = heroAssets[i];
+  const pattern = new RegExp(`url\\(\\s*['"]?${urlPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?\\s*\\)`, 'g');
+  const next = styles.replace(pattern, () => `url('data:${mime};base64,${artData[i]}')`);
+  if (next === styles || next.includes(urlPath)) throw Error(`请核对武将立绘的样式路径：${urlPath}`);
+  styles = next;
+}
+if (/<\/style/i.test(styles)) throw Error('样式包含非法闭合标签');
 const page = template
   .replace(/<title>[^<]*<\/title>/, '<title>三国密议 单人试玩</title>')
-  .replace(/<link\b[^>]*href="\/lubu\.webp"[^>]*>/, '')
+  .replace(/<link\b[^>]*rel="preload"[^>]*>/g, '')
   .replace(/<link\b[^>]*href="\/styles\.css"[^>]*>/, () => `<meta http-equiv="Content-Security-Policy" content="${policy}">\n<style>${styles}</style>`)
   .replace(/<script\b[^>]*src="\/(?:client|app)\.js"[^>]*><\/script>/g, '')
   .replace('</body>', () => `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`);

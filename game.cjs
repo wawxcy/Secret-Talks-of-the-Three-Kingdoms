@@ -84,7 +84,8 @@ function createRoom(hostName = '主持人') {
     createdAt: Date.now(), updatedAt: Date.now(), version: 1, rulesVersion: RULES, stepId: uid(),
     phase: 'lobby', phaseStartedAt: Date.now(), timerPausedAt: null, timerPausedMs: 0,
     day: 0, gameNo: 0, players: [], logs: [], history: [], night: null, council: null,
-    lastVote: null, voteHistory: [], declarations: [], nightHistory: [], winner: null, durations: {...DURATIONS}
+    lastVote: null, voteHistory: [], declarations: [], nightHistory: [], winner: null, durations: {...DURATIONS},
+    botMemory: {}
   };
 }
 function addPlayer(room, nickname, simulated = false) {
@@ -109,11 +110,12 @@ function fillBots(room) {
     if (!room.players.some(p => p.name === name)) addPlayer(room, name, true);
   }
 }
-function createAutoRoom(name, practice = false) {
+function createAutoRoom(name, practice = false, smartBots = false) {
   const room = createRoom(String(name ?? '').trim() || '房主');
   delete room.hostToken;
   room.auto = true;
   room.practice = !!practice;
+  room.smartBots = !!smartBots;
   room.ownerId = addPlayer(room, room.hostName).id;
   if (room.practice) fillBots(room);
   return room;
@@ -161,15 +163,16 @@ function tick(room) {
   const seconds = durationOf(room);
   if (!seconds || Date.now() - room.phaseStartedAt - room.timerPausedMs < seconds * 1000) return false;
   if (collecting(room) && !allSubmitted(room)) return false;
-  if (room.phase === 'diaochan' || room.phase === 'rescue') skipSkill(room, {host: true});
-  else nextPhase(room, false);
+  if (room.phase === 'diaochan' || room.phase === 'rescue') {
+    if (!room.smartBots || !smartWindow(room)) skipSkill(room, {host: true});
+  } else nextPhase(room, false);
   return true;
 }
 
 // Only game state travels backwards. Storage revisions, invitation and request receipts survive undo.
 const SNAPSHOT_FIELDS = [
   'phase', 'phaseStartedAt', 'timerPausedAt', 'timerPausedMs', 'day', 'gameNo', 'players',
-  'logs', 'night', 'council', 'lastVote', 'voteHistory', 'declarations', 'nightHistory', 'winner', 'rulesVersion', 'dealId'
+  'logs', 'night', 'council', 'lastVote', 'voteHistory', 'declarations', 'nightHistory', 'winner', 'rulesVersion', 'dealId', 'botMemory'
 ];
 function checkpoint(room) {
   if (room.auto) return;
@@ -201,6 +204,7 @@ function clearRound(room) {
   room.voteHistory = [];
   room.declarations = [];
   room.nightHistory = [];
+  room.botMemory = {};
   for (const player of room.players) {
     player.lobbyReady = !!player.simulated;
     if (room.auto) player.readCard = false;
@@ -233,7 +237,10 @@ function start(room) {
 function beginNight(room) {
   room.day++;
   room.night = {skills: {}, ready: {}, attack: null, attackRevision: 0};
-  room.council = {doubleVoter: null, duel: null, duelId: null, votes: {}, tied: [], speaker: null};
+  room.council = {
+    doubleVoter: null, doubleId: null, duel: null, duelId: null,
+    diaochanId: null, rescueId: null, tallyId: null, votes: {}, tied: [], speaker: null
+  };
   enter(room, 'night');
   log(room, `第 ${room.day} 夜开始，请秘密提交行动。`);
 }
@@ -314,27 +321,38 @@ function resolveNight(room, {saveNight = true} = {}) {
       continue;
     }
     const first = getPlayer(room, targets[0]);
+    const remember = entry => {
+      if (!player.simulated) return;
+      room.botMemory ??= {};
+      room.botMemory[player.id] ??= [];
+      room.botMemory[player.id].push({day: room.day, ...entry});
+    };
     switch (player.heroId) {
       case 'zhuge': {
         const second = getPlayer(room, targets[1]);
         const comparison = first.faction === second.faction ? '相同' : '不同';
         record(`阵营${comparison}`);
+        remember({skill: 'zhuge', pair: [first.id, second.id], same: first.faction === second.faction});
         tell(player, room, `「观星」：${first.name} 与 ${second.name} 的阵营${comparison}。`);
         break;
       }
       case 'sima': {
-        const result = actions.has(first.id) ? '有行动' : '没有行动';
+        const acted = actions.has(first.id);
+        const result = acted ? '有行动' : '没有行动';
         record(result);
+        remember({skill: 'sima', target: first.id, acted});
         tell(player, room, `「鹰视」：${first.name} 本夜${result}。技能提交与暗杀执行均计入，包含被阻断的技能。`);
         break;
       }
       case 'guan':
         protectedId = first.id;
         record(protectedId === target.id ? '挡下暗杀' : '守护目标未遇暗杀');
+        remember({skill: 'guan', target: first.id, saved: protectedId === target.id});
         tell(player, room, `「守义」已生效，本夜守护 ${first.name}。`);
         break;
       case 'zhang': {
         record(skills[first.id] ? '成功阻断技能' : '目标未提交技能');
+        remember({skill: 'zhang', target: first.id, blocked: !!skills[first.id]});
         const feedback = skills[first.id] ? `已阻断 ${first.name} 的武将技能` : `${first.name} 本夜没有提交武将技能`;
         const result = rulesOf(room) === '0.2' ? `已指定 ${first.name}` : feedback;
         tell(player, room, `「断喝」${result}。断喝无法阻止暗杀。`);
@@ -352,6 +370,7 @@ function resolveNight(room, {saveNight = true} = {}) {
   }
   enter(room, 'discussion');
   checkWinner(room);
+  if (room.auto && room.smartBots && room.phase === 'discussion') smartDiscussion(room);
 }
 
 // History stores completed earlier days, while lastVote remains the one mutable current record.
@@ -390,6 +409,7 @@ function finalizeExile(room, replacement = null) {
     player.alive = false;
     record.executed = player.id;
     record.saved = replacement ? candidate.id : null;
+    if (replacement && room.council) room.council.rescueId = uid();
     const event = replacement ? `${player.name} 发动「共患难」，代 ${candidate.name} 出局` : `${player.name} 被放逐`;
     log(room, `${event}，阵营为${player.faction === 'ally' ? '盟军' : '内应'}。`);
   } else {
@@ -444,12 +464,15 @@ function tally(room, targets = null) {
   const forced = room.council.forced || [];
   if (revote) {
     room.lastVote.revote = {ballots, counts, forced};
+    room.council.tallyId = uid();
   } else {
     if (swap) {
       const names = swap.map(id => getPlayer(room, id).name);
       log(room, `貂蝉发动「离间」，交换 ${names.join(' 与 ')} 的投票目标。`);
     }
     const diaochan = targets && !legacy ? useDiscord(room, targets, counts) : null;
+    room.council.diaochanId = diaochan ? uid() : null;
+    room.council.tallyId = uid();
     room.voteHistory = voteHistory(room);
     room.lastVote = {
       day: room.day, ballots, counts, forced, duel: room.council.duel, swap, diaochan, revote: null,
@@ -496,6 +519,7 @@ function castSkill(room, player, targets = []) {
   switch (player.heroId) {
     case 'cao':
       room.council.doubleVoter = player.id;
+      room.council.doubleId = uid();
       log(room, `${player.name}（曹操）发动「挟令」，本轮首投两票。`);
       break;
     case 'lv':
@@ -594,11 +618,262 @@ function demoDuel(room) {
   // The whole setup is one host action. Keep only the lobby checkpoint made by start().
   resolveNight(room, {saveNight: false});
 }
+// 智能演示席推理模块：严格仅依据公开记录与当前席位自身私密情报进行决策，绝不读取全局阵营。
+function knownFaction(room, viewer, target) {
+  if (target.id === viewer.id) return viewer.faction;
+  if (!target.alive) return target.faction;
+  if (viewer.faction === 'spy' && target.faction === 'spy') return 'spy';
+  return null;
+}
+function botSuspicion(room, bot) {
+  const scores = new Map();
+  const others = living(room).filter(p => p.id !== bot.id);
+  for (const p of others) scores.set(p.id, 0);
+  const add = (id, delta) => { if (scores.has(id)) scores.set(id, scores.get(id) + delta); };
+  const deadById = new Map(room.players.filter(p => !p.alive).map(p => [p.id, p]));
+  const deadSpies = [...deadById.values()].filter(p => p.faction === 'spy').length;
+  const votes = voteHistory(room);
+
+  if (bot.faction === 'spy') {
+    for (const p of others) {
+      if (p.faction === 'spy') { add(p.id, -240); continue; }
+      // 内应优先针对情报型与关键白天将
+      if (['zhuge', 'sima', 'guan', 'cao'].includes(p.heroId)) add(p.id, 18);
+      if (!p.simulated) add(p.id, 10);
+    }
+    for (const d of room.declarations || []) {
+      if (!scores.has(d.actor)) continue;
+      const actor = getPlayer(room, d.actor);
+      if (actor.faction === 'spy') continue;
+      if (d.kind === 'spy' && d.target && getPlayer(room, d.target).faction === 'spy') add(d.actor, 42);
+      if (d.kind === 'acted' && d.target && getPlayer(room, d.target).faction === 'spy') add(d.actor, 36);
+    }
+    return scores;
+  }
+
+  // 盟军视角：仅解析自己的私密情报
+  const mem = room.botMemory?.[bot.id] || [];
+  for (const note of mem) {
+    if (note.skill === 'zhuge') {
+      const [aId, bId] = note.pair;
+      const fa = knownFaction(room, bot, getPlayer(room, aId));
+      const fb = knownFaction(room, bot, getPlayer(room, bId));
+      if (fa && !fb) add(bId, (note.same ? fa === 'spy' : fa === 'ally') ? 130 : -75);
+      else if (fb && !fa) add(aId, (note.same ? fb === 'spy' : fb === 'ally') ? 130 : -75);
+      else if (!fa && !fb) {
+        const delta = note.same ? -14 : 22;
+        add(aId, delta);
+        add(bId, delta);
+      }
+    } else if (note.skill === 'sima') {
+      const target = getPlayer(room, note.target);
+      const isNightHero = heroOf(room, target)?.timing === 'night';
+      if (note.acted && !isNightHero) add(note.target, 140);
+      else if (note.acted && isNightHero) add(note.target, 12);
+      else if (!note.acted && deadSpies >= 1) add(note.target, -85);
+      else if (!note.acted) add(note.target, -12);
+    } else if (note.skill === 'guan' && note.saved) {
+      add(note.target, -110);
+    }
+  }
+
+  // 公开历史票簿线索
+  for (const record of votes) {
+    const rounds = [record, record.revote].filter(Boolean);
+    for (const round of rounds) {
+      for (const b of round.ballots) {
+        if (!scores.has(b.voter)) continue;
+        if (!b.finalTarget) { add(b.voter, 6); continue; }
+        const dead = deadById.get(b.finalTarget);
+        if (dead?.faction === 'spy') add(b.voter, -28);
+        else if (dead?.faction === 'ally') add(b.voter, 12);
+      }
+    }
+  }
+
+  // 公开军令状线索
+  for (const d of room.declarations || []) {
+    const deadTarget = d.target ? deadById.get(d.target) : null;
+    if (deadTarget && scores.has(d.actor)) {
+      if (d.kind === 'spy') add(d.actor, deadTarget.faction === 'spy' ? -32 : 18);
+      if (d.kind === 'ally') add(d.actor, deadTarget.faction === 'spy' ? 48 : -14);
+    }
+    if (d.target && scores.has(d.target) && d.actor !== bot.id) {
+      const trust = scores.get(d.actor) ?? 0;
+      if (d.kind === 'acted' && heroOf(room, getPlayer(room, d.target))?.timing !== 'night' && trust <= 15) add(d.target, 34);
+      if (d.kind === 'spy' && trust <= -20) add(d.target, 24);
+      if (d.kind === 'ally' && trust <= -20) add(d.target, -22);
+    }
+  }
+  return scores;
+}
+function pickByScore(ids, scores, preferHigh = true) {
+  const ranked = [...ids].sort((a, b) => {
+    const diff = (scores.get(b) ?? 0) - (scores.get(a) ?? 0);
+    return preferHigh ? diff : -diff;
+  });
+  if (ranked.length <= 1) return ranked[0];
+  const top = scores.get(ranked[0]) ?? 0;
+  const second = scores.get(ranked[1]) ?? 0;
+  if (Math.abs(top - second) >= 35) return ranked[0];
+  const pool = ranked.filter(id => Math.abs((scores.get(id) ?? 0) - top) <= 18).slice(0, 3);
+  return pool[randomInt(pool.length)];
+}
+function smartNight(room, bots) {
+  const active = living(room);
+  const spies = bots.filter(p => p.faction === 'spy');
+  const humanSpy = room.auto && active.some(p => p.faction === 'spy' && !p.simulated);
+  if (spies.length && !humanSpy && !room.night.attack) {
+    const spyLead = spies[0];
+    const scores = botSuspicion(room, spyLead);
+    const allies = active.filter(p => p.faction === 'ally').map(p => p.id);
+    const targetId = pickByScore(allies, scores, true);
+    const lastExec = room.nightHistory?.at(-1)?.executor;
+    const executor = spies.find(s => s.id !== lastExec) || spies[randomInt(spies.length)];
+    submitAttack(room, executor, {
+      attackTarget: targetId, executor: executor.id, expectedAttackRevision: room.night.attackRevision ?? 0
+    });
+  }
+  for (const bot of bots) {
+    const hero = heroOf(room, bot);
+    let useSkill = false, targets = [];
+    if (hero.timing === 'night' && !bot.skillUsed) {
+      const scores = botSuspicion(room, bot);
+      const others = active.filter(p => p.id !== bot.id).map(p => p.id);
+      if (hero.id === 'zhuge' && others.length >= 2 && (room.day > 1 || randomInt(100) < 80)) {
+        const pool = [...others].sort((a, b) => Math.abs(scores.get(a) ?? 0) - Math.abs(scores.get(b) ?? 0));
+        const pickPool = pool.slice(0, Math.min(4, pool.length));
+        const first = pickPool[randomInt(pickPool.length)];
+        const rest = pickPool.filter(id => id !== first);
+        targets = [first, rest[randomInt(rest.length)]];
+        useSkill = true;
+      } else if (hero.id === 'sima' && others.length >= 1 && (room.day > 1 || randomInt(100) < 75)) {
+        const dayHeroes = others.filter(id => heroOf(room, getPlayer(room, id))?.timing !== 'night');
+        const pool = dayHeroes.length ? dayHeroes : others;
+        targets = [pickByScore(pool, scores, true)];
+        useSkill = true;
+      } else if (hero.id === 'guan' && (room.day > 1 || randomInt(100) < 60)) {
+        const candidates = active.map(p => p.id);
+        const preferred = bot.faction === 'ally'
+          ? candidates.filter(id => id === bot.id || ['zhuge', 'sima'].includes(getPlayer(room, id).heroId) || (scores.get(id) ?? 0) <= -20)
+          : [bot.id];
+        targets = [preferred.length ? preferred[randomInt(preferred.length)] : pickByScore(candidates, scores, false)];
+        useSkill = true;
+      } else if (hero.id === 'zhang' && others.length >= 1 && (room.day > 1 || randomInt(100) < 50)) {
+        const nightTargets = others.filter(id => heroOf(room, getPlayer(room, id))?.timing === 'night' &&
+          (bot.faction !== 'spy' || getPlayer(room, id).faction !== 'spy'));
+        const pool = nightTargets.length ? nightTargets : others;
+        targets = [pickByScore(pool, scores, true)];
+        useSkill = true;
+      }
+    }
+    submitNight(room, bot, {useSkill, targets});
+  }
+}
+function smartDiscussion(room) {
+  const bots = living(room).filter(p => p.simulated);
+  if (!bots.length) return;
+  // 1. 曹操「挟令」与吕布「搦战」按线索节制发动
+  const cao = bots.find(p => p.heroId === 'cao' && !p.skillUsed);
+  if (cao) {
+    const scores = botSuspicion(room, cao);
+    const maxScore = Math.max(-999, ...scores.values());
+    if ((maxScore >= 25 || room.day >= 2) && randomInt(100) < 65) castSkill(room, cao, []);
+  }
+  const lv = bots.find(p => p.heroId === 'lv' && !p.skillUsed);
+  if (lv) {
+    const scores = botSuspicion(room, lv);
+    const others = living(room).filter(p => p.id !== lv.id).map(p => p.id);
+    if (others.length) {
+      const rival = pickByScore(others, scores, true);
+      const topScore = scores.get(rival) ?? 0;
+      if ((topScore >= 35 || (lv.faction === 'spy' && room.day >= 2)) && randomInt(100) < 42) {
+        castSkill(room, lv, [rival]);
+      }
+    }
+  }
+  // 2. 有把握的演示席公开立军令状，为桌面提供可追问线索（每日最多 2 人）
+  if (!hasDeclarations(room)) return;
+  const entries = [];
+  const available = bots.filter(p => !room.declarations.some(d => d.actor === p.id));
+  for (const bot of shuffle(available)) {
+    if (entries.length >= 2) break;
+    const others = living(room).filter(p => p.id !== bot.id).map(p => p.id);
+    if (!others.length) continue;
+    const scores = botSuspicion(room, bot);
+    const mem = (room.botMemory?.[bot.id] || []).filter(m => m.day === room.day);
+    // 司马懿昨夜查到关键信息，优先直接立状
+    const simaNote = mem.find(m => m.skill === 'sima' && others.includes(m.target));
+    if (simaNote && bot.faction === 'ally') {
+      entries.push({player: bot, kind: simaNote.acted ? 'acted' : 'idle', target: simaNote.target});
+      continue;
+    }
+    const topTarget = pickByScore(others, scores, true);
+    const topScore = scores.get(topTarget) ?? 0;
+    if (bot.faction === 'ally' && topScore >= 35) {
+      entries.push({player: bot, kind: 'spy', target: topTarget});
+      continue;
+    }
+    const safeTarget = pickByScore(others, scores, false);
+    const safeScore = scores.get(safeTarget) ?? 0;
+    if (bot.faction === 'ally' && safeScore <= -50 && randomInt(100) < 70) {
+      entries.push({player: bot, kind: 'ally', target: safeTarget});
+      continue;
+    }
+    if (entries.length === 0 && randomInt(100) < (bot.faction === 'spy' ? 40 : 28)) {
+      const votePool = room.council.duel || others;
+      const target = pickByScore(votePool, scores, true);
+      if (target) entries.push({player: bot, kind: 'vote', target});
+    }
+  }
+  if (entries.length) declare(room, entries);
+}
+function smartVote(room, bot, options) {
+  const scores = botSuspicion(room, bot);
+  const nonSelf = options.filter(id => id !== bot.id);
+  const pool = nonSelf.length ? nonSelf : options;
+  return pickByScore(pool, scores, true);
+}
+function smartWindow(room) {
+  if (room.phase === 'diaochan') {
+    const diao = living(room).find(p => p.heroId === 'diao' && p.simulated && !p.skillUsed);
+    if (!diao) return false;
+    const others = living(room).filter(p => p.id !== diao.id);
+    if (others.length < 2) return false;
+    if (room.day === 1 && randomInt(100) >= 60) return false;
+    // 绝不偷看未公开选票：仅依据公开军令状与推理倾向猜测哪两人最可能同投一人
+    const scores = botSuspicion(room, diao);
+    const likelyVoters = [...others].sort((a, b) => {
+      const da = room.declarations.some(d => d.actor === a.id && d.day === room.day) ? 1 : 0;
+      const db = room.declarations.some(d => d.actor === b.id && d.day === room.day) ? 1 : 0;
+      if (db !== da) return db - da;
+      // 内应貂蝉优先拆盟军票，盟军貂蝉优先拆可疑阵营或盲跟票
+      const sa = scores.get(a.id) ?? 0, sb = scores.get(b.id) ?? 0;
+      return diao.faction === 'spy' ? sb - sa : Math.abs(sb) - Math.abs(sa);
+    });
+    castSkill(room, diao, [likelyVoters[0].id, likelyVoters[1].id]);
+    return true;
+  }
+  if (room.phase === 'rescue') {
+    const liu = living(room).find(p => p.heroId === 'liu' && p.simulated && !p.skillUsed);
+    const candidateId = room.lastVote?.candidate;
+    if (!liu || !candidateId || candidateId === liu.id) return false;
+    const candidate = getPlayer(room, candidateId);
+    const shouldSave = liu.faction === 'spy'
+      ? candidate.faction === 'spy' && randomInt(100) < 80
+      : (botSuspicion(room, liu).get(candidateId) ?? 0) <= -30 && randomInt(100) < 75;
+    if (!shouldSave) return false;
+    castSkill(room, liu, []);
+    return true;
+  }
+  return false;
+}
 function demoAuto(room) {
   ensure(['night', 'voting', 'revote'].includes(room.phase), '演示自动填入只适用于夜间与投票');
   const bots = living(room).filter(player => player.simulated);
   ensure(bots.length, '没有存活的演示席位');
   if (room.phase === 'night') {
+    if (room.smartBots) return smartNight(room, bots);
     const executor = bots.find(player => player.faction === 'spy');
     const humanSpy = room.auto && living(room).some(p => p.faction === 'spy' && !p.simulated);
     if (executor && !humanSpy && !room.night.attack) {
@@ -613,7 +888,9 @@ function demoAuto(room) {
   }
   const options = room.phase === 'revote' ? room.council.tied : room.council.duel || living(room).map(player => player.id);
   for (const bot of bots) {
-    if (!(bot.id in room.council.votes)) vote(room, bot, options[randomInt(options.length)]);
+    if (!(bot.id in room.council.votes)) {
+      vote(room, bot, room.smartBots ? smartVote(room, bot, options) : options[randomInt(options.length)]);
+    }
   }
 }
 function skipSkill(room, auth) {
@@ -667,6 +944,11 @@ function performAction(room, auth, data) {
     case 'fillBots':
       requireOwner();
       fillBots(room);
+      break;
+    case 'botMode':
+      requireOwner();
+      ensure(room.phase === 'lobby' && typeof data.smartBots === 'boolean', '仅可在准备阶段切换演示席策略');
+      room.smartBots = data.smartBots;
       break;
     case 'demoFill':
       requireHost();
@@ -789,7 +1071,7 @@ function serialize(room, auth) {
   }
   return {
     code: room.code, hostName: room.hostName, version: room.version, rulesVersion: rulesOf(room),
-    auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice,
+    auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice, smartBots: !!room.smartBots,
     autoCollected: !!room.autoCollected, serverNow: Date.now(),
     gameNo: room.gameNo, dealId: room.dealId ?? null, phase: room.phase, phaseName: PHASES[room.phase], day: room.day, stepId: currentStep(room),
     phaseStartedAt: room.phaseStartedAt, timerPausedAt: room.timerPausedAt, timerPausedMs: room.timerPausedMs || 0,
@@ -798,7 +1080,9 @@ function serialize(room, auth) {
     voteHistory: votes, winner: room.winner, declarations: room.declarations || [],
     recap: ended && hasDeclarations(room) ? recap(room, votes) : null,
     council: council ? {
-      doubleVoter: council.doubleVoter, duel: council.duel, duelId: council.duelId ?? null,
+      doubleVoter: council.doubleVoter, doubleId: council.doubleId ?? null,
+      duel: council.duel, duelId: council.duelId ?? null,
+      diaochanId: council.diaochanId ?? null, rescueId: council.rescueId ?? null, tallyId: council.tallyId ?? null,
       tied: council.tied || [], speaker: council.speaker || null
     } : null,
     isHost: auth.host, you: me ? privatePlayer(me) : null,
