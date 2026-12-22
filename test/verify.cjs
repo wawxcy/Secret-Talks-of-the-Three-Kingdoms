@@ -1,0 +1,36 @@
+'use strict';
+
+// Run from any directory. The HTTP suite uses a temporary room file, the Worker an in-memory database.
+const {spawnSync} = require('node:child_process');
+const {readFileSync} = require('node:fs');
+const {resolve} = require('node:path');
+const root = resolve(__dirname, '..');
+
+function run(title, script, ...args) {
+  console.log(`\n▶ ${title}`);
+  const child = spawnSync(process.execPath, ['--no-warnings', script, ...args], {
+    cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8'
+  });
+  if (child.error) throw child.error;
+  if (child.status !== 0) {
+    process.stderr.write(child.stdout);
+    process.exit(child.status || 1);
+  }
+  const summary = child.stdout.split(/\r?\n/).filter(line => /^(?:#|ℹ) (tests|pass|fail|skipped|cancelled|todo) /.test(line));
+  console.log(summary.length ? summary.join('  ') : child.stdout.trim());
+}
+
+if (!process.getBuiltinModule?.('node:sqlite')) throw new Error('完整自测需要支持 node:sqlite 的 Node.js 22.13 或更高版本。');
+if (require('../package.json').version !== require('../online/package.json').version) throw new Error('本机和远程版的版本号不一致。');
+for (const file of ['game.cjs', 'public/app.js', 'public/client.js', 'public/styles.css', 'public/index.html', 'public/lubu.webp']) {
+  if (!readFileSync(resolve(root, file)).equals(readFileSync(resolve(root, 'online', file)))) {
+    throw new Error(`本机和远程版的 ${file} 不一致，请核对两份源码后重新自测。`);
+  }
+}
+run('检查离线单人试玩页', 'scripts/build-solo.mjs', '--check');
+run('规则、本机多人对局、断线重试、离线试玩和界面', 'test/run.cjs');
+run('构建远程版本地测试包', 'online/scripts/build.mjs');
+run('远程服务与数据库模拟', 'online/test/remote.test.mjs');
+run('连续整局模拟与原席重开', 'test/simulate.cjs');
+run('自动主持整局模拟与原席重开', 'test/simulate-auto.cjs');
+console.log(`\n三国密议 V${require('../package.json').version} 自测通过。`);

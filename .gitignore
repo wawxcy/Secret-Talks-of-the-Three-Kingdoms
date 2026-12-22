@@ -1,0 +1,8 @@
+data/
+node_modules/
+*.log
+test/.state-*/
+server.pid
+*.tar.gz
+online-package-check/
+online-deployment.json

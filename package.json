@@ -1,0 +1,14 @@
+{
+  "name": "sanguo-miyi-mvp",
+  "version": "0.5.0",
+  "private": true,
+  "description": "三国密议：八人身份推理，支持人工主持、自动主持及单人练习",
+  "scripts": {
+    "start": "node server.cjs",
+    "solo": "node scripts/build-solo.mjs",
+    "test": "node test/run.cjs",
+    "simulate": "node test/simulate.cjs",
+    "verify": "node --no-warnings test/verify.cjs"
+  },
+  "engines": { "node": ">=18" }
+}

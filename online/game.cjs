@@ -1,0 +1,814 @@
+'use strict';
+const { randomInt, randomBytes } = require('node:crypto');
+
+const RULES = '0.4';
+const HEROES = [
+  { id:'cao', name:'曹操', title:'乱世雄主', skill:'挟令', timing:'discussion', type:'none', text:'投票前公开发动，本日首投你的一张选票按两票计算。平票加投时每人一票。', color:'#bf7856', glyph:'曹' },
+  { id:'liu', name:'刘备', title:'仁义之主', skill:'共患难', timing:'rescue', type:'none', text:'他人即将被放逐、尚未亮身份时，你可以代其出局，让对方存活。', color:'#78a889', glyph:'刘' },
+  { id:'zhuge', name:'诸葛亮', title:'卧龙先生', skill:'观星', timing:'night', type:'twoOthers', text:'夜间选择两名其他存活者，天亮私下得知他们的阵营相同还是不同。', color:'#8ca4ce', glyph:'诸' },
+  { id:'sima', name:'司马懿', title:'鹰视狼顾', skill:'鹰视', timing:'night', type:'other', text:'夜间选择一名其他存活者，天亮得知他是否提交夜间技能，或担任暗杀执行者。被打断的技能也算行动。', color:'#a899bc', glyph:'司' },
+  { id:'guan', name:'关羽', title:'义薄云天', skill:'守义', timing:'night', type:'one', text:'夜间保护一名存活者，可自守。该人本夜免于暗杀。', color:'#85a391', glyph:'关' },
+  { id:'zhang', name:'张飞', title:'当阳断喝', skill:'断喝', timing:'night', type:'other', text:'使一名其他存活者本夜的武将技能失效，对方仍消耗技能次数。天亮得知是否打断技能，无法阻止暗杀。', color:'#bd9a67', glyph:'张' },
+  { id:'lv', name:'吕布', title:'无双飞将', skill:'搦战', timing:'discussion', type:'other', text:'投票前公开挑战一人，本轮只能投你或对方，也可弃票。', color:'#b67d82', glyph:'吕' },
+  { id:'diao', name:'貂蝉', title:'月下离间', skill:'离间', timing:'diaochan', type:'twoOthers', text:'首投锁定后、开票前指定两名其他存活者。若两人投给同一人，该人总票数减一。弃票不算命中，猜错也消耗技能。', color:'#c093ad', glyph:'貂' }
+];
+const OLD_HEROES = HEROES.map(hero => {
+  if (hero.id === 'cao') return {...hero, text: '投票前公开发动，本轮你的一张选票按两票计算。'};
+  if (hero.id === 'diao') return {...hero, type: 'two', text: '选票锁定后、公开前，交换两名存活者的投票目标。曹操票权保留，前后选票一并公开。'};
+  if (hero.id === 'zhang') return {...hero, text: '使一名其他存活者本夜的武将技能失效，对方仍消耗技能次数。无法阻止暗杀。'};
+  return hero;
+});
+const PHASES = {
+  lobby: '会盟准备', reading: '查看身份', night: '夜间行动', discussion: '白天军议', voting: '投票放逐',
+  diaochan: '离间窗口', defense: '平票自辩', revote: '平票加投', rescue: '共患难窗口', day_result: '本轮结算', ended: '对局结束'
+};
+const DURATIONS = {night: 45, discussion: 220, voting: 35, diaochan: 20, defense: 20, revote: 35, rescue: 20, day_result: 30};
+
+class GameError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+function ensure(condition, message, status) {
+  if (!condition) throw new GameError(message, status);
+}
+const uid = () => randomBytes(16).toString('hex');
+const token = () => randomBytes(32).toString('hex');
+const living = room => room.players.filter(player => player.alive);
+const readyAtTable = player => player.simulated || !!player.lobbyReady;
+const rulesOf = room => room.phase === 'lobby' ? RULES : room.rulesVersion || '0.2';
+const heroesOf = room => rulesOf(room) === '0.2' ? OLD_HEROES : HEROES;
+const hasDeclarations = room => rulesOf(room) === '0.4';
+const heroOf = (room, player) => heroesOf(room).find(hero => hero.id === player.heroId);
+const currentStep = room => room.stepId || `old-${room.gameNo}-${room.day}-${room.phase}`;
+
+function getPlayer(room, id) {
+  const player = room.players.find(player => player.id === id);
+  ensure(player, '找不到这个席位');
+  return player;
+}
+function shuffle(items) {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index--) {
+    const other = randomInt(index + 1);
+    [result[index], result[other]] = [result[other], result[index]];
+  }
+  return result;
+}
+function log(room, text) {
+  room.logs.push({id: uid(), day: room.day, phase: room.phase, text, at: Date.now()});
+}
+function tell(player, room, text) {
+  player.messages.push({id: uid(), day: room.day, text, at: Date.now()});
+}
+function restartTimer(room) {
+  room.phaseStartedAt = Date.now();
+  room.timerPausedAt = null;
+  room.timerPausedMs = 0;
+}
+function enter(room, phase) {
+  room.phase = phase;
+  room.stepId = uid();
+  restartTimer(room);
+  if (room.auto) {
+    room.autoCollected = false;
+    if (collecting(room) && living(room).some(p => p.simulated)) demoAuto(room);
+    // After the last human is eliminated, the bots may already be done.
+    shortenIfCollected(room);
+  }
+}
+function createRoom(hostName = '主持人') {
+  return {
+    code: '', hostToken: token(), hostName: String(hostName).trim().slice(0, 18) || '主持人',
+    createdAt: Date.now(), updatedAt: Date.now(), version: 1, rulesVersion: RULES, stepId: uid(),
+    phase: 'lobby', phaseStartedAt: Date.now(), timerPausedAt: null, timerPausedMs: 0,
+    day: 0, gameNo: 0, players: [], logs: [], history: [], night: null, council: null,
+    lastVote: null, voteHistory: [], declarations: [], nightHistory: [], winner: null, durations: {...DURATIONS}
+  };
+}
+function addPlayer(room, nickname, simulated = false) {
+  ensure(room.phase === 'lobby', '本局已经开始，请等待主持人开启新局');
+  ensure(room.players.length < 8, '八个席位已经坐满');
+  const name = String(nickname || '').trim().slice(0, 18);
+  ensure(name, '请填写昵称');
+  ensure(!room.players.some(player => player.name === name), '这个昵称已有人使用，请换一个');
+  const player = {
+    id: uid(), token: token(), name, simulated, seat: room.players.length + 1,
+    lobbyReady: simulated, heroId: null, faction: null, alive: true, skillUsed: false, messages: []
+  };
+  room.players.push(player);
+  room.history = [];
+  return player;
+}
+function fillBots(room) {
+  ensure(room.phase === 'lobby', '只能在准备阶段填充演示席位');
+  let index = room.players.length;
+  while (room.players.length < 8) {
+    const name = `演示玩家 ${++index}`;
+    if (!room.players.some(p => p.name === name)) addPlayer(room, name, true);
+  }
+}
+function createAutoRoom(name, practice = false) {
+  const room = createRoom(String(name ?? '').trim() || '房主');
+  delete room.hostToken;
+  room.auto = true;
+  room.practice = !!practice;
+  room.ownerId = addPlayer(room, room.hostName).id;
+  if (room.practice) fillBots(room);
+  return room;
+}
+function creatorSeat(room) {
+  if (!room.auto) return {code: room.code, token: room.hostToken, kind: 'host'};
+  const owner = getPlayer(room, room.ownerId);
+  return {code: room.code, token: owner.token, kind: 'player', playerId: owner.id, name: owner.name};
+}
+
+const collecting = room => ['night', 'voting', 'revote'].includes(room.phase);
+function allSubmitted(room) {
+  const players = living(room);
+  if (room.phase === 'night') return !!room.night.attack && players.every(p => room.night.ready[p.id]);
+  return players.every(p => p.id in room.council.votes);
+}
+function shortenIfCollected(room) {
+  if (room.autoCollected || !collecting(room) || !allSubmitted(room)) return;
+  // Preserve a nearer deadline. After overtime, give the table one full edit window.
+  // Further edits do not restart it. Keep stepId so in-flight edits remain valid.
+  const deadline = room.phaseStartedAt + room.timerPausedMs + durationOf(room) * 1000;
+  room.autoCollected = true;
+  restartTimer(room);
+  if (deadline > room.phaseStartedAt) room.phaseStartedAt = Math.min(room.phaseStartedAt, deadline - durationOf(room) * 1000);
+}
+function durationOf(room) {
+  const standard = room.durations?.[room.phase] ?? DURATIONS[room.phase] ?? 0;
+  if (!room.auto) return standard;
+  const solo = room.players.filter(p => !p.simulated).length === 1;
+  if (room.autoCollected) return solo ? 3 : 5;
+  if (!solo) return standard;
+  if (room.phase === 'discussion') return 30;
+  if (room.phase === 'day_result') return 6;
+  if (room.phase === 'defense' && getPlayer(room, room.council.speaker).simulated) return 3;
+  if (room.phase === 'diaochan' || room.phase === 'rescue') {
+    const hero = room.phase === 'diaochan' ? 'diao' : 'liu';
+    if (room.players.some(p => p.heroId === hero && p.simulated)) return 3;
+  }
+  return standard;
+}
+// A request may arrive after a long disconnect. Advance at most one timed step and
+// start its new clock now, giving the next player their whole decision window.
+function tick(room) {
+  if (!room.auto || room.timerPausedAt != null) return false;
+  const seconds = durationOf(room);
+  if (!seconds || Date.now() - room.phaseStartedAt - room.timerPausedMs < seconds * 1000) return false;
+  if (collecting(room) && !allSubmitted(room)) return false;
+  if (room.phase === 'diaochan' || room.phase === 'rescue') skipSkill(room, {host: true});
+  else nextPhase(room, false);
+  return true;
+}
+
+// Only game state travels backwards. Storage revisions, invitation and request receipts survive undo.
+const SNAPSHOT_FIELDS = [
+  'phase', 'phaseStartedAt', 'timerPausedAt', 'timerPausedMs', 'day', 'gameNo', 'players',
+  'logs', 'night', 'council', 'lastVote', 'voteHistory', 'declarations', 'nightHistory', 'winner', 'rulesVersion', 'dealId'
+];
+function checkpoint(room) {
+  if (room.auto) return;
+  const snapshot = Object.fromEntries(SNAPSHOT_FIELDS.map(key => [key, room[key]]));
+  room.history.push(structuredClone(snapshot));
+  if (room.history.length > 30) room.history.shift();
+}
+function canUndo(room) {
+  // Older saves may retain a snapshot with a different roster after a seat change.
+  const seats = room.history.at(-1)?.players;
+  return seats?.length === room.players.length && seats.every((seat, index) => seat.id === room.players[index].id);
+}
+function undo(room) {
+  ensure(canUndo(room), '暂无可撤销的主持步骤');
+  const snapshot = room.history.pop();
+  for (const key of SNAPSHOT_FIELDS) room[key] = snapshot[key];
+  room.stepId = uid();
+  log(room, '主持人撤销了上一步，请以当前战况为准。');
+}
+function clearRound(room) {
+  room.rulesVersion = RULES;
+  room.dealId = null;
+  room.winner = null;
+  room.day = 0;
+  room.logs = [];
+  room.night = null;
+  room.council = null;
+  room.lastVote = null;
+  room.voteHistory = [];
+  room.declarations = [];
+  room.nightHistory = [];
+  for (const player of room.players) {
+    player.lobbyReady = !!player.simulated;
+    if (room.auto) player.readCard = false;
+    player.alive = true;
+    player.heroId = null;
+    player.faction = null;
+    player.skillUsed = false;
+    player.messages = [];
+  }
+}
+function start(room) {
+  ensure(room.phase === 'lobby', '当前不是准备阶段');
+  ensure(room.players.length === 8, '需要八名玩家全部入席');
+  ensure(room.players.every(readyAtTable), '请等所有玩家准备好再发放身份');
+  checkpoint(room);
+  clearRound(room);
+  const heroes = shuffle(HEROES.map(hero => hero.id));
+  const factions = shuffle(['ally','ally','ally','ally','ally','ally','spy','spy']);
+  room.players.forEach((player, index) => {
+    player.heroId = heroes[index];
+    player.faction = factions[index];
+    if (room.auto) player.readCard = player.simulated;
+  });
+  room.gameNo++;
+  enter(room, 'reading');
+  // Undoing a deal and dealing again may repeat the same game number.
+  room.dealId = room.stepId;
+  log(room, `第 ${room.gameNo} 局身份已发放。请私下看牌，${room.auto ? '全员确认后自动开启第一夜' : '等主持人开启第一夜'}。`);
+}
+function beginNight(room) {
+  room.day++;
+  room.night = {skills: {}, ready: {}, attack: null, attackRevision: 0};
+  room.council = {doubleVoter: null, duel: null, duelId: null, votes: {}, tied: [], speaker: null};
+  enter(room, 'night');
+  log(room, `第 ${room.day} 夜开始，请秘密提交行动。`);
+}
+function checkWinner(room) {
+  const survivors = living(room);
+  const spies = survivors.filter(player => player.faction === 'spy').length;
+  if (spies === 0) room.winner = 'ally';
+  else if (spies >= survivors.length - spies) room.winner = 'spy';
+  if (room.winner) {
+    enter(room, 'ended');
+    log(room, room.winner === 'ally' ? '内应全部出局，盟军获胜！' : '内应人数达到或超过盟军，内应获胜！');
+  }
+}
+function validateTargets(room, player, targets, kind) {
+  ensure(Array.isArray(targets), '请选择目标');
+  const count = kind.startsWith('two') ? 2 : kind === 'none' ? 0 : 1;
+  ensure(targets.length === count, `需要选择 ${count} 名目标`);
+  ensure(new Set(targets).size === targets.length, '目标不能重复');
+  for (const id of targets) {
+    ensure(getPlayer(room, id).alive, '只能选择存活玩家');
+    if (kind === 'other' || kind === 'twoOthers') ensure(id !== player.id, '这个技能不能选择自己');
+  }
+}
+function submitAttack(room, player, data) {
+  ensure(room.phase === 'night' && player.alive, '当前无法更新团队目标');
+  ensure(player.faction === 'spy', '只有内应可以提交暗杀');
+  const target = getPlayer(room, data.attackTarget);
+  const executor = getPlayer(room, data.executor);
+  ensure(target.alive && target.faction === 'ally', '请暗杀一名存活盟军');
+  ensure(executor.alive && executor.faction === 'spy', '执行者必须是存活内应');
+  const revision = room.night.attackRevision ?? 0;
+  ensure(data.expectedAttackRevision === revision, '同伴已更新团队目标，请核对后再提交', 409);
+  room.night.attack = {target: target.id, executor: executor.id, by: player.id};
+  room.night.attackRevision = revision + 1;
+}
+function submitNight(room, player, data) {
+  ensure(room.phase === 'night' && player.alive, '当前无法提交夜间行动');
+  const targets = data.targets ?? [];
+  if (data.useSkill) {
+    const hero = heroOf(room, player);
+    ensure(hero.timing === 'night', '你的武将技能在白天发动');
+    ensure(!player.skillUsed, '本局技能已经使用');
+    validateTargets(room, player, targets, hero.type);
+  }
+  if (data.attackTarget || data.executor) {
+    ensure(rulesOf(room) === '0.2', '请单独提交内应团队目标');
+    // Legacy clients can supply their original combined choice once, never overwrite a teammate's selection.
+    submitAttack(room, player, {...data, expectedAttackRevision: data.expectedAttackRevision ?? 0});
+  }
+  if (data.useSkill) room.night.skills[player.id] = {targets};
+  else delete room.night.skills[player.id];
+  room.night.ready[player.id] = true;
+}
+function resolveNight(room, {saveNight = true} = {}) {
+  ensure(room.phase === 'night', '当前不是夜间');
+  const {attack, skills} = room.night;
+  ensure(attack, '内应尚未选择暗杀目标与执行者，请等待提交或由主持人代填');
+  const target = getPlayer(room, attack.target);
+  const executor = getPlayer(room, attack.executor);
+  ensure(target.alive && target.faction === 'ally', '暗杀目标无效');
+  ensure(executor.alive && executor.faction === 'spy', '暗杀执行者无效');
+  if (saveNight) checkpoint(room);
+  const zhang = living(room).find(player => player.heroId === 'zhang');
+  const blocked = zhang && skills[zhang.id]?.targets[0];
+  const actions = new Set([...Object.keys(skills), executor.id]);
+  let protectedId = null;
+  const events = [];
+  // Resolve the interruption first, then show the other actions in seat order.
+  const actors = living(room).filter(p => skills[p.id]).sort((a, b) => (b === zhang) - (a === zhang));
+  for (const player of actors) {
+    const id = player.id;
+    const {targets} = skills[id];
+    const record = result => events.push({actor: id, targets, blocked: id === blocked, result});
+    player.skillUsed = true;
+    if (id === blocked) {
+      record('被「断喝」阻断，次数已消耗');
+      tell(player, room, '你的夜间技能被「断喝」阻断，本局技能次数已消耗。');
+      continue;
+    }
+    const first = getPlayer(room, targets[0]);
+    switch (player.heroId) {
+      case 'zhuge': {
+        const second = getPlayer(room, targets[1]);
+        const comparison = first.faction === second.faction ? '相同' : '不同';
+        record(`阵营${comparison}`);
+        tell(player, room, `「观星」：${first.name} 与 ${second.name} 的阵营${comparison}。`);
+        break;
+      }
+      case 'sima': {
+        const result = actions.has(first.id) ? '有行动' : '没有行动';
+        record(result);
+        tell(player, room, `「鹰视」：${first.name} 本夜${result}。技能提交与暗杀执行均计入，包含被阻断的技能。`);
+        break;
+      }
+      case 'guan':
+        protectedId = first.id;
+        record(protectedId === target.id ? '挡下暗杀' : '守护目标未遇暗杀');
+        tell(player, room, `「守义」已生效，本夜守护 ${first.name}。`);
+        break;
+      case 'zhang': {
+        record(skills[first.id] ? '成功阻断技能' : '目标未提交技能');
+        const feedback = skills[first.id] ? `已阻断 ${first.name} 的武将技能` : `${first.name} 本夜没有提交武将技能`;
+        const result = rulesOf(room) === '0.2' ? `已指定 ${first.name}` : feedback;
+        tell(player, room, `「断喝」${result}。断喝无法阻止暗杀。`);
+        break;
+      }
+    }
+  }
+  if (hasDeclarations(room)) room.nightHistory.push({
+    day: room.day, executor: executor.id, target: target.id, saved: protectedId === target.id, skills: events
+  });
+  if (protectedId === target.id) log(room, '昨夜无人阵亡。');
+  else {
+    target.alive = false;
+    log(room, `昨夜 ${target.name}（${heroOf(room, target).name}）阵亡，阵营为盟军。请留 15 秒遗言。`);
+  }
+  enter(room, 'discussion');
+  checkWinner(room);
+}
+
+// History stores completed earlier days, while lastVote remains the one mutable current record.
+// This avoids diverging copies after JSON round trips, including a save while Liu Bei is deciding.
+function voteHistory(room) {
+  return room.lastVote ? [...(room.voteHistory || []), room.lastVote] : [];
+}
+// Only compare a claim with the corresponding day's evidence once the game ends.
+function recap(room, votes) {
+  const nights = room.nightHistory;
+  const verdicts = room.declarations.map(claim => {
+    const {day, actor, kind, target} = claim;
+    if (kind === 'vote' || kind === 'abstain') {
+      const ballot = votes.find(v => v.day === day);
+      const actual = ballot.ballots.find(b => b.voter === actor).originalTarget;
+      if (ballot.forced.includes(actor)) return {...claim, actual, match: null, reason: 'forced'};
+      if (target && ballot.duel && !ballot.duel.includes(target)) return {...claim, actual, match: null, reason: 'duel'};
+      return {...claim, actual, match: actual === target};
+    }
+    if (kind === 'spy' || kind === 'ally') {
+      const actual = getPlayer(room, target).faction;
+      return {...claim, actual, match: actual === kind};
+    }
+    const night = nights.find(n => n.day === day);
+    const acted = night.executor === target || night.skills.some(s => s.actor === target);
+    const actual = acted ? 'acted' : 'idle';
+    return {...claim, actual, match: actual === kind};
+  });
+  return {nights, verdicts};
+}
+function finalizeExile(room, replacement = null) {
+  const record = room.lastVote;
+  if (record.candidate) {
+    const candidate = getPlayer(room, record.candidate);
+    const player = replacement || candidate;
+    player.alive = false;
+    record.executed = player.id;
+    record.saved = replacement ? candidate.id : null;
+    const event = replacement ? `${player.name} 发动「共患难」，代 ${candidate.name} 出局` : `${player.name} 被放逐`;
+    log(room, `${event}，阵营为${player.faction === 'ally' ? '盟军' : '内应'}。`);
+  } else {
+    log(room, record.tie ? '最高票并列，无人被放逐。' : '全员弃票，无人被放逐。');
+  }
+  enter(room, 'day_result');
+  checkWinner(room);
+}
+function ballotTotals(room, swap) {
+  const {votes, doubleVoter} = room.council;
+  const ballots = [];
+  const counts = {};
+  for (const {id} of living(room)) {
+    const otherId = swap?.includes(id) ? swap.find(selected => selected !== id) : id;
+    const finalTarget = votes[otherId] ?? null;
+    const weight = room.phase !== 'revote' && doubleVoter === id ? 2 : 1;
+    ballots.push({voter: id, originalTarget: votes[id] ?? null, finalTarget, weight});
+    if (finalTarget) counts[finalTarget] = (counts[finalTarget] || 0) + weight;
+  }
+  return {ballots, counts};
+}
+function useDiscord(room, targets, counts) {
+  const [first, second] = targets.map(id => getPlayer(room, id));
+  const {votes} = room.council;
+  const target = votes[first.id];
+  const hit = !!target && target === votes[second.id];
+  if (hit) counts[target]--;
+  const result = hit ? `同投 ${getPlayer(room, target).name}，该人减一票` : '未同投一人，票数不变';
+  log(room, `貂蝉发动「离间」，${first.name} 与 ${second.name} ${result}。`);
+  return {targets, hit, target: hit ? target : null};
+}
+function startDefense(room, speaker) {
+  room.council.speaker = speaker;
+  enter(room, 'defense');
+  log(room, `请 ${getPlayer(room, speaker).name} 自辩，限时 ${durationOf(room)} 秒。`);
+}
+function advanceDefense(room) {
+  const council = room.council;
+  const next = council.tied[council.tied.indexOf(council.speaker) + 1];
+  if (next) return startDefense(room, next);
+  council.speaker = null;
+  council.votes = {};
+  council.doubleVoter = null;
+  enter(room, 'revote');
+  log(room, '平票加投开始。每人一票，只能投给并列者，也可弃票。');
+}
+function tally(room, targets = null) {
+  const legacy = rulesOf(room) === '0.2';
+  const revote = room.phase === 'revote';
+  const swap = legacy ? targets : null;
+  const {ballots, counts} = ballotTotals(room, swap);
+  const forced = room.council.forced || [];
+  if (revote) {
+    room.lastVote.revote = {ballots, counts, forced};
+  } else {
+    if (swap) {
+      const names = swap.map(id => getPlayer(room, id).name);
+      log(room, `貂蝉发动「离间」，交换 ${names.join(' 与 ')} 的投票目标。`);
+    }
+    const diaochan = targets && !legacy ? useDiscord(room, targets, counts) : null;
+    room.voteHistory = voteHistory(room);
+    room.lastVote = {
+      day: room.day, ballots, counts, forced, duel: room.council.duel, swap, diaochan, revote: null,
+      candidate: null, executed: null, saved: null, tie: false
+    };
+  }
+  const max = Math.max(0, ...Object.values(counts));
+  // Use seat order for every speaker, independent of which ballot arrived first.
+  const leaders = living(room).filter(player => max > 0 && counts[player.id] === max);
+  room.lastVote.tie = leaders.length > 1;
+  if (leaders.length > 1 && !legacy && !revote) {
+    room.council.tied = leaders.map(player => player.id);
+    log(room, `${leaders.map(player => player.name).join('、')} 并列最高票，按座次自辩。`);
+    return startDefense(room, leaders[0].id);
+  }
+  if (leaders.length !== 1) return finalizeExile(room);
+  const candidate = leaders[0];
+  room.lastVote.candidate = candidate.id;
+  log(room, `${revote ? '加投' : '军议投票'}公布，${candidate.name} 得票最多，进入放逐结算。`);
+  const liu = living(room).find(player => player.heroId === 'liu');
+  if (liu && !liu.skillUsed && candidate.id !== liu.id) enter(room, 'rescue');
+  else finalizeExile(room);
+}
+function lockVotes(room, force = false) {
+  ensure(room.phase === 'voting' || room.phase === 'revote', '当前不是投票阶段');
+  const missing = living(room).filter(player => !(player.id in room.council.votes));
+  ensure(!missing.length || force, '还有玩家未提交，可等待，或选择将未投票者按弃票结算');
+  checkpoint(room);
+  room.council.forced = missing.map(p => p.id);
+  for (const player of missing) room.council.votes[player.id] = null;
+  const diao = living(room).find(player => player.heroId === 'diao');
+  if (room.phase === 'voting' && diao && !diao.skillUsed) enter(room, 'diaochan');
+  else tally(room);
+}
+function castSkill(room, player, targets = []) {
+  ensure(player.alive, '出局玩家不能发动技能');
+  ensure(!player.skillUsed, '本局技能已经使用');
+  const hero = heroOf(room, player);
+  ensure(hero && hero.timing === room.phase, '当前不是该技能的发动时机');
+  if (room.phase === 'night') return submitNight(room, player, {useSkill: true, targets});
+  validateTargets(room, player, targets, hero.type);
+  checkpoint(room);
+  player.skillUsed = true;
+  switch (player.heroId) {
+    case 'cao':
+      room.council.doubleVoter = player.id;
+      log(room, `${player.name}（曹操）发动「挟令」，本轮首投两票。`);
+      break;
+    case 'lv':
+      room.council.duel = [player.id, targets[0]];
+      room.council.duelId = uid();
+      log(room, `${player.name}（吕布）向 ${getPlayer(room, targets[0]).name} 搦战，本轮只能投这两人或弃票。`);
+      break;
+    case 'diao':
+      tally(room, targets);
+      break;
+    case 'liu':
+      ensure(room.lastVote.candidate && room.lastVote.candidate !== player.id, '当前无法代替他人出局');
+      finalizeExile(room, player);
+      break;
+  }
+}
+function vote(room, player, target) {
+  const revote = room.phase === 'revote';
+  ensure((room.phase === 'voting' || revote) && player.alive, '当前无法投票');
+  if (target) {
+    ensure(getPlayer(room, target).alive, '只能投存活玩家');
+    if (revote) ensure(room.council.tied.includes(target), '加投只能投给并列者');
+    else if (room.council.duel) ensure(room.council.duel.includes(target), '搦战生效，本轮只能投两名候选人');
+  }
+  room.council.votes[player.id] = target || null;
+}
+function declare(room, entries) {
+  ensure(hasDeclarations(room) && room.phase === 'discussion', '军令状仅限新版白天军议时签署');
+  for (const {player, kind, target} of entries) {
+    ensure(player.alive, '出局玩家不能签署军令状');
+    ensure(!room.declarations.some(d => d.actor === player.id), '每人每局只能签署一次军令状');
+    ensure(['vote', 'abstain', 'spy', 'ally', 'acted', 'idle'].includes(kind), '请选择军令状类型');
+    if (kind === 'abstain') ensure(target === null, '承诺弃票时不需要目标');
+    else {
+      validateTargets(room, player, [target], kind === 'vote' ? 'one' : 'other');
+      if (kind === 'vote' && room.council.duel) ensure(room.council.duel.includes(target), '搦战生效，首投只能选两名候选人');
+    }
+  }
+  checkpoint(room);
+  for (const {player, kind, target} of entries) {
+    room.declarations.push({day: room.day, actor: player.id, kind, target});
+    log(room, `${player.name} 签下了军令状。`);
+  }
+}
+function demoDeclare(room) {
+  ensure(hasDeclarations(room) && room.phase === 'discussion', '军令状仅限新版白天军议时签署');
+  const active = living(room);
+  const bots = active.filter(p => p.simulated && !room.declarations.some(d => d.actor === p.id));
+  ensure(bots.length, '没有可以签署军令状的演示席位');
+  // Sample public choices only, even though the host has access to all factions.
+  const pick = list => list[randomInt(list.length)];
+  const first = {player: bots[0], kind: pick(['spy', 'ally']), target: pick(active.filter(p => p !== bots[0])).id};
+  const entries = [first];
+  if (bots[1]) entries.push({player: bots[1], kind: 'vote', target: pick(room.council.duel || active.map(p => p.id))});
+  declare(room, entries);
+}
+function authenticate(room, credential) {
+  ensure(credential, '请先进入房间', 401);
+  if (!room.auto && credential === room.hostToken) return {host: true, player: null};
+  const player = room.players.find(player => player.token === credential);
+  ensure(player, '席位凭证失效，请重新加入或恢复席位', 401);
+  return {host: false, player};
+}
+function nextPhase(room, force) {
+  switch (room.phase) {
+    case 'reading':
+    case 'day_result':
+      checkpoint(room);
+      return beginNight(room);
+    case 'night':
+      ensure(force || living(room).every(player => room.night.ready[player.id]), '还有玩家未确认行动，可等待或明确选择提前结算');
+      return resolveNight(room);
+    case 'discussion':
+      checkpoint(room);
+      enter(room, 'voting');
+      return log(room, '投票开始。选票锁定前可以修改自己的选择。');
+    case 'defense':
+      checkpoint(room);
+      return advanceDefense(room);
+    case 'voting':
+    case 'revote':
+      return lockVotes(room, force);
+    default:
+      throw new GameError('当前阶段无法直接推进，请先完成相应操作');
+  }
+}
+function demoDuel(room) {
+  ensure(room.players.length === 8 && room.players.every(p => p.simulated), '搦战演示需要八个演示席位');
+  start(room);
+  beginNight(room);
+  // Of these three, at least one is an ally, so the five roles in the voting example survive.
+  const target = room.players.find(p => p.faction === 'ally' && ['zhuge', 'sima', 'zhang'].includes(p.heroId));
+  const executor = room.players.find(p => p.faction === 'spy');
+  for (const player of room.players) submitNight(room, player, {useSkill: false});
+  submitAttack(room, executor, {attackTarget: target.id, executor: executor.id, expectedAttackRevision: 0});
+  // The whole setup is one host action. Keep only the lobby checkpoint made by start().
+  resolveNight(room, {saveNight: false});
+}
+function demoAuto(room) {
+  ensure(['night', 'voting', 'revote'].includes(room.phase), '演示自动填入只适用于夜间与投票');
+  const bots = living(room).filter(player => player.simulated);
+  ensure(bots.length, '没有存活的演示席位');
+  if (room.phase === 'night') {
+    const executor = bots.find(player => player.faction === 'spy');
+    const humanSpy = room.auto && living(room).some(p => p.faction === 'spy' && !p.simulated);
+    if (executor && !humanSpy && !room.night.attack) {
+      const allies = living(room).filter(player => player.faction === 'ally');
+      submitAttack(room, executor, {
+        attackTarget: allies[randomInt(allies.length)].id,
+        executor: executor.id, expectedAttackRevision: room.night.attackRevision ?? 0
+      });
+    }
+    for (const bot of bots) room.night.ready[bot.id] = true;
+    return;
+  }
+  const options = room.phase === 'revote' ? room.council.tied : room.council.duel || living(room).map(player => player.id);
+  for (const bot of bots) {
+    if (!(bot.id in room.council.votes)) vote(room, bot, options[randomInt(options.length)]);
+  }
+}
+function skipSkill(room, auth) {
+  ensure(['diaochan', 'rescue'].includes(room.phase), '当前没有待处理技能');
+  const heroId = room.phase === 'diaochan' ? 'diao' : 'liu';
+  ensure(auth.host || auth.player?.heroId === heroId, '只有相应武将或主持人可以跳过', 403);
+  checkpoint(room);
+  if (room.phase === 'diaochan') tally(room);
+  else finalizeExile(room);
+}
+function validateStep(room, expected) {
+  ensure(expected && expected.gameNo === room.gameNo && expected.day === room.day &&
+    expected.phase === room.phase && expected.stepId === currentStep(room),
+  '对局已进入下一步，请核对当前阶段再操作', 409);
+}
+function action(room, auth, data) {
+  if (room.auto) ensure(!auth.host && auth.player && !auth.player.simulated, '自动主持房间只能使用自己的玩家席位', 403);
+  performAction(room, auth, data);
+  if (!room.auto) return;
+  if (room.phase === 'lobby' && room.players.length === 8 && room.players.every(readyAtTable)) start(room);
+  else if (room.phase === 'reading' && room.players.every(p => p.readCard)) beginNight(room);
+  else shortenIfCollected(room);
+}
+function performAction(room, auth, data) {
+  const requireHost = () => ensure(auth.host, '只有主持人可以执行此操作', 403);
+  const requireOwner = () => ensure(room.auto && room.ownerId === auth.player?.id, '只有自动主持房间的房主可以执行此操作', 403);
+  if (data.expected !== undefined) validateStep(room, data.expected);
+  if (data.actAs) requireHost();
+  if (room.auto && room.timerPausedAt != null && data.type !== 'timer') throw new GameError('对局已暂停，请等待房主恢复计时');
+  const actor = data.actAs ? getPlayer(room, data.actAs) : auth.player;
+  const seat = () => {
+    ensure(actor, '请选择一个玩家席位');
+    return actor;
+  };
+  switch (data.type) {
+    case 'ready':
+      ensure(room.phase === 'lobby' && typeof data.ready === 'boolean', '仅可在准备阶段修改准备状态');
+      ensure(!auth.host && actor && !actor.simulated, '需由玩家本人确认准备', 403);
+      // A host undo must never override the table's latest readiness decisions.
+      if (readyAtTable(actor) !== data.ready) room.history = [];
+      actor.lobbyReady = data.ready;
+      break;
+    case 'start':
+      requireHost();
+      start(room);
+      break;
+    case 'readCard':
+      ensure(room.auto && room.phase === 'reading', '请在自动主持发牌后确认读牌');
+      seat().readCard = true;
+      break;
+    case 'fillBots':
+      requireOwner();
+      fillBots(room);
+      break;
+    case 'demoFill':
+      requireHost();
+      fillBots(room);
+      break;
+    case 'kick':
+      if (room.auto) {
+        requireOwner();
+        ensure(!room.practice && data.playerId !== room.ownerId, '只能在多人房间移除其他席位');
+      } else requireHost();
+      ensure(room.phase === 'lobby', '开局后不能移除席位');
+      getPlayer(room, data.playerId);
+      room.players = room.players.filter(p => p.id !== data.playerId);
+      room.players.forEach((p, i) => { p.seat = i + 1; });
+      room.history = [];
+      break;
+    case 'night': return submitNight(room, seat(), data);
+    case 'attack': return submitAttack(room, seat(), data);
+    case 'declare': return declare(room, [{player: seat(), kind: data.kind, target: data.target ?? null}]);
+    case 'demoDeclare':
+      requireHost();
+      return demoDeclare(room);
+    case 'demoDuel':
+      requireHost();
+      return demoDuel(room);
+    case 'vote': return vote(room, seat(), data.target);
+    case 'skill': return castSkill(room, seat(), data.targets ?? []);
+    case 'skipSkill': return skipSkill(room, auth);
+    case 'fastForward':
+      requireOwner();
+      ensure(['discussion','day_result'].includes(room.phase), '仅可提前结束军议或本轮结算');
+      return nextPhase(room, false);
+    case 'next':
+      requireHost();
+      return nextPhase(room, data.force === true);
+    case 'demoAuto':
+      requireHost();
+      return demoAuto(room);
+    case 'undo':
+      requireHost();
+      return undo(room);
+    case 'reset':
+      if (room.auto) {
+        requireOwner();
+        ensure(room.phase === 'ended', '自动主持房间需要等到终局再开');
+      } else requireHost();
+      checkpoint(room);
+      clearRound(room);
+      enter(room, 'lobby');
+      break;
+    case 'timer':
+      if (room.auto) {
+        requireOwner();
+        ensure(durationOf(room) > 0, '当前阶段没有倒计时');
+        ensure(['pause','restart'].includes(data.mode), '计时操作无效');
+      } else requireHost();
+      if (data.mode === 'restart') restartTimer(room);
+      else if (room.timerPausedAt != null) {
+        room.timerPausedMs += Date.now() - room.timerPausedAt;
+        room.timerPausedAt = null;
+      } else room.timerPausedAt = Date.now();
+      break;
+    default: throw new GameError('未知操作');
+  }
+}
+
+// Both transports perform this check inside the same room update as the action.
+// A retry may arrive after this very action advanced the game to a new phase.
+function receiptKey(auth, data) {
+  const requestId = data?.requestId;
+  ensure(typeof requestId === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(requestId), '缺少有效的操作编号，请刷新后重试');
+  return `${auth.host ? 'host' : auth.player.id}:${requestId}`;
+}
+function hasReceipt(room, auth, data) {
+  const key = receiptKey(auth, data);
+  return !!room.receipts?.[key];
+}
+function withReceipt(room, auth, data) {
+  const key = receiptKey(auth, data);
+  if (room.receipts?.[key]) return {skip: true};
+  ensure(data.expected, '缺少对局进度，请刷新后重试', 409);
+  action(room, auth, data);
+  room.receipts ??= {};
+  room.receipts[key] = true;
+  for (const old of Object.keys(room.receipts).slice(0, -100)) delete room.receipts[old];
+  return {};
+}
+// Transports must persist a clock advance before reporting a stale action. A
+// retry whose receipt already exists instead receives the latest room view.
+function advanceRequest(room, auth, data) {
+  if (tick(room)) return {late: data != null && !hasReceipt(room, auth, data)};
+  return data == null ? {skip: true} : withReceipt(room, auth, data);
+}
+function serialize(room, auth) {
+  ensure(!room.auto || !auth.host, '自动主持房间没有主持席', 403);
+  const me = auth.player;
+  const ended = room.phase === 'ended';
+  const lobby = room.phase === 'lobby';
+  const {night, council} = room;
+  const votes = voteHistory(room);
+  const players = room.players.map(player => ({
+    id: player.id, seat: player.seat, name: player.name, simulated: player.simulated,
+    heroId: player.heroId, alive: player.alive,
+    faction: !player.alive || ended || auth.host ? player.faction : null,
+    skillUsed: auth.host || player.id === me?.id || heroOf(room, player)?.timing !== 'night' ? player.skillUsed : null,
+    ready: lobby ? readyAtTable(player) : !!night?.ready[player.id], readCard: !!player.readCard,
+    voted: !!council && player.id in council.votes
+  }));
+  function privatePlayer(player) {
+    const spy = player.faction === 'spy' && !lobby;
+    const seesAttack = auth.host || (spy && player.alive);
+    return {
+      id: player.id, heroId: player.heroId, faction: player.faction, skillUsed: player.skillUsed,
+      messages: player.messages, nightSkill: night?.skills[player.id] || null, nightReady: !!night?.ready[player.id],
+      vote: council?.votes[player.id],
+      wolfTeam: spy ? room.players.filter(p => p.faction === 'spy').map(p => p.id) : [],
+      attack: seesAttack ? night?.attack || null : null,
+      attackRevision: seesAttack ? night?.attackRevision ?? 0 : null
+    };
+  }
+  return {
+    code: room.code, hostName: room.hostName, version: room.version, rulesVersion: rulesOf(room),
+    auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice,
+    autoCollected: !!room.autoCollected, serverNow: Date.now(),
+    gameNo: room.gameNo, dealId: room.dealId ?? null, phase: room.phase, phaseName: PHASES[room.phase], day: room.day, stepId: currentStep(room),
+    phaseStartedAt: room.phaseStartedAt, timerPausedAt: room.timerPausedAt, timerPausedMs: room.timerPausedMs || 0,
+    duration: durationOf(room),
+    players, heroes: heroesOf(room), logs: room.logs.slice(-120), lastVote: room.lastVote,
+    voteHistory: votes, winner: room.winner, declarations: room.declarations || [],
+    recap: ended && hasDeclarations(room) ? recap(room, votes) : null,
+    council: council ? {
+      doubleVoter: council.doubleVoter, duel: council.duel, duelId: council.duelId ?? null,
+      tied: council.tied || [], speaker: council.speaker || null
+    } : null,
+    isHost: auth.host, you: me ? privatePlayer(me) : null,
+    host: auth.host ? {
+      details: room.players.map(privatePlayer), night: night ? {...night, attackRevision: night.attackRevision ?? 0} : null,
+      votes: council?.votes || {}, canUndo: canUndo(room)
+    } : null
+  };
+}
+module.exports={
+  HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
+  serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner
+};
