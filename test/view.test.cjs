@@ -703,3 +703,57 @@ test('V0.6 减少动态效果时不自动弹出挟令/离间/共患难演出，�
   assert.equal(ui.skillPlaying, false);
   assert.doesNotMatch(ui.html, /panel ledger revealing/);
 });
+
+test('V0.7 夜间情报专属卡片、帐前发言、新手引导收起、私密推理笔记与终局关键转折联动', async () => {
+  const {room, cao, liu, zhuge, sima, guan, zhang, lv, diao} = night();
+  act(room, zhuge, {type:'night', useSkill:true, targets:[cao.id, liu.id]});
+  act(room, sima, {type:'night', useSkill:true, targets:[cao.id]});
+  act(room, guan, {type:'night', useSkill:true, targets:[lv.id]});
+  teamChoice(room, cao, lv);
+  const zhugeUI = await screen(room, zhuge);
+  act(room, null, {type:'next', force:true});
+  await zhugeUI.poll();
+  // 新手引导默认显示，可一键关闭
+  assert.match(zhugeUI.html, /coach-bar/);
+  await zhugeUI.click('hide-guide');
+  assert.doesNotMatch(zhugeUI.html, /coach-bar/);
+  // 拆封密函后呈现诸葛亮观星专属情报卡，失焦瞬间隐藏
+  await zhugeUI.click('toggle-secret');
+  assert.match(zhugeUI.html, /intel-card intel-zhuge/);
+  assert.match(zhugeUI.html, /阵营不同/);
+  // 玩家本地私密推理笔记：点击标记可疑 -> 可信 -> 失焦自动隐蔽 -> 手动显示
+  await zhugeUI.click('cycle-note', {id: cao.id});
+  assert.match(zhugeUI.html, /note-suspect.*可疑/s);
+  await zhugeUI.click('cycle-note', {id: cao.id});
+  assert.match(zhugeUI.html, /note-trust.*可信/s);
+  zhugeUI.blur();
+  assert.doesNotMatch(zhugeUI.html, /intel-card|note-trust/);
+  await zhugeUI.click('toggle-notes');
+  assert.match(zhugeUI.html, /note-trust/);
+  // 注入一条演示席发言，验证帐前议事面板渲染
+  room.council.speeches = [{id: 'sp1', day: 1, actor: sima.id, kind: 'intel', target: cao.id, text: '昨夜鹰视看到曹操有行动！'}];
+  room.version++;
+  await zhugeUI.poll();
+  assert.match(zhugeUI.html, /帐前议事/);
+  assert.match(zhugeUI.html, /昨夜鹰视看到曹操有行动/);
+  // 走到终局：首日放逐曹操，次日放逐诸葛亮，验证终局关键转折摘要（关羽挡刀）与跳转按钮
+  act(room, null, {type:'next'});
+  for (const p of room.players) if (p.alive) act(room, p, {type:'vote', target: cao.id});
+  act(room, null, {type:'next'});
+  if (room.phase === 'diaochan') act(room, null, {type:'skipSkill'});
+  if (room.phase === 'rescue') act(room, null, {type:'skipSkill'});
+  act(room, null, {type:'next'});
+  teamChoice(room, zhuge, zhang);
+  act(room, null, {type:'next', force:true});
+  act(room, null, {type:'next'});
+  for (const p of room.players) if (p.alive) act(room, p, {type:'vote', target: zhuge.id});
+  act(room, null, {type:'next'});
+  if (room.phase === 'diaochan') act(room, null, {type:'skipSkill'});
+  if (room.phase === 'rescue') act(room, null, {type:'skipSkill'});
+  assert.equal(room.phase, 'ended');
+  await zhugeUI.poll();
+  assert.match(zhugeUI.html, /本局关键转折/);
+  assert.match(zhugeUI.html, /关羽「守义」挡下暗杀/);
+  await zhugeUI.click('select-day', {day:'2'});
+  assert.match(zhugeUI.html, /第 2 日公开选票/);
+});

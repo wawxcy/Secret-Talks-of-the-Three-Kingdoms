@@ -59,8 +59,10 @@ function shuffle(items) {
 function log(room, text) {
   room.logs.push({id: uid(), day: room.day, phase: room.phase, text, at: Date.now()});
 }
-function tell(player, room, text) {
-  player.messages.push({id: uid(), day: room.day, text, at: Date.now()});
+function tell(player, room, text, meta = null) {
+  const entry = {id: uid(), day: room.day, text, at: Date.now()};
+  if (meta) entry.meta = meta;
+  player.messages.push(entry);
 }
 function restartTimer(room) {
   room.phaseStartedAt = Date.now();
@@ -239,7 +241,7 @@ function beginNight(room) {
   room.night = {skills: {}, ready: {}, attack: null, attackRevision: 0};
   room.council = {
     doubleVoter: null, doubleId: null, duel: null, duelId: null,
-    diaochanId: null, rescueId: null, tallyId: null, votes: {}, tied: [], speaker: null
+    diaochanId: null, rescueId: null, tallyId: null, speeches: [], votes: {}, tied: [], speaker: null
   };
   enter(room, 'night');
   log(room, `第 ${room.day} 夜开始，请秘密提交行动。`);
@@ -317,7 +319,7 @@ function resolveNight(room, {saveNight = true} = {}) {
     player.skillUsed = true;
     if (id === blocked) {
       record('被「断喝」阻断，次数已消耗');
-      tell(player, room, '你的夜间技能被「断喝」阻断，本局技能次数已消耗。');
+      tell(player, room, '你的夜间技能被「断喝」阻断，本局技能次数已消耗。', {hero: 'zhang', skill: '断喝阻断', blocked: true});
       continue;
     }
     const first = getPlayer(room, targets[0]);
@@ -330,10 +332,13 @@ function resolveNight(room, {saveNight = true} = {}) {
     switch (player.heroId) {
       case 'zhuge': {
         const second = getPlayer(room, targets[1]);
-        const comparison = first.faction === second.faction ? '相同' : '不同';
+        const same = first.faction === second.faction;
+        const comparison = same ? '相同' : '不同';
         record(`阵营${comparison}`);
-        remember({skill: 'zhuge', pair: [first.id, second.id], same: first.faction === second.faction});
-        tell(player, room, `「观星」：${first.name} 与 ${second.name} 的阵营${comparison}。`);
+        remember({skill: 'zhuge', pair: [first.id, second.id], same});
+        tell(player, room, `「观星」：${first.name} 与 ${second.name} 的阵营${comparison}。`, {
+          hero: 'zhuge', skill: '观星', targets: [first.id, second.id], same
+        });
         break;
       }
       case 'sima': {
@@ -341,21 +346,28 @@ function resolveNight(room, {saveNight = true} = {}) {
         const result = acted ? '有行动' : '没有行动';
         record(result);
         remember({skill: 'sima', target: first.id, acted});
-        tell(player, room, `「鹰视」：${first.name} 本夜${result}。技能提交与暗杀执行均计入，包含被阻断的技能。`);
+        tell(player, room, `「鹰视」：${first.name} 本夜${result}。技能提交与暗杀执行均计入，包含被阻断的技能。`, {
+          hero: 'sima', skill: '鹰视', targets: [first.id], acted
+        });
         break;
       }
       case 'guan':
         protectedId = first.id;
         record(protectedId === target.id ? '挡下暗杀' : '守护目标未遇暗杀');
         remember({skill: 'guan', target: first.id, saved: protectedId === target.id});
-        tell(player, room, `「守义」已生效，本夜守护 ${first.name}。`);
+        tell(player, room, `「守义」已生效，本夜守护 ${first.name}。`, {
+          hero: 'guan', skill: '守义', targets: [first.id]
+        });
         break;
       case 'zhang': {
-        record(skills[first.id] ? '成功阻断技能' : '目标未提交技能');
-        remember({skill: 'zhang', target: first.id, blocked: !!skills[first.id]});
-        const feedback = skills[first.id] ? `已阻断 ${first.name} 的武将技能` : `${first.name} 本夜没有提交武将技能`;
+        const hit = !!skills[first.id];
+        record(hit ? '成功阻断技能' : '目标未提交技能');
+        remember({skill: 'zhang', target: first.id, blocked: hit});
+        const feedback = hit ? `已阻断 ${first.name} 的武将技能` : `${first.name} 本夜没有提交武将技能`;
         const result = rulesOf(room) === '0.2' ? `已指定 ${first.name}` : feedback;
-        tell(player, room, `「断喝」${result}。断喝无法阻止暗杀。`);
+        tell(player, room, `「断喝」${result}。断喝无法阻止暗杀。`, {
+          hero: 'zhang', skill: '断喝', targets: [first.id], blocked: rulesOf(room) === '0.2' ? null : hit
+        });
         break;
       }
     }
@@ -445,6 +457,7 @@ function startDefense(room, speaker) {
   room.council.speaker = speaker;
   enter(room, 'defense');
   log(room, `请 ${getPlayer(room, speaker).name} 自辩，限时 ${durationOf(room)} 秒。`);
+  if (room.auto && room.smartBots) smartDefenseSpeech(room, getPlayer(room, speaker));
 }
 function advanceDefense(room) {
   const council = room.council;
@@ -827,6 +840,102 @@ function smartDiscussion(room) {
     }
   }
   if (entries.length) declare(room, entries);
+  smartSpeeches(room);
+}
+function heroTitle(room, id) {
+  const p = getPlayer(room, id);
+  return heroOf(room, p)?.name || p.name;
+}
+function smartSpeeches(room) {
+  const bots = living(room).filter(p => p.simulated);
+  if (!bots.length) return;
+  room.council.speeches ??= [];
+  const spoken = new Set();
+  const addSpeech = (bot, kind, target, text) => {
+    if (spoken.has(bot.id) || room.council.speeches.length >= 3) return;
+    spoken.add(bot.id);
+    room.council.speeches.push({id: uid(), day: room.day, actor: bot.id, kind, target: target ?? null, text});
+  };
+  const active = living(room);
+  // 1. 优先让昨夜获得直接情报的盟军演示席发言提供可追问线索
+  for (const bot of shuffle(bots)) {
+    if (bot.faction !== 'ally') continue;
+    const todayMem = (room.botMemory?.[bot.id] || []).filter(m => m.day === room.day);
+    for (const note of todayMem) {
+      if (note.skill === 'sima') {
+        const target = getPlayer(room, note.target);
+        if (!target.alive) continue;
+        const name = heroTitle(room, target.id);
+        const isNightHero = heroOf(room, target)?.timing === 'night';
+        if (note.acted && !isNightHero) addSpeech(bot, 'intel', target.id, `昨夜我用鹰视盯了${name}，白天将竟有夜间行动，多半是内应执行暗杀，今天先出他！`);
+        else if (note.acted) addSpeech(bot, 'intel', target.id, `昨夜鹰视看到${name}有行动，请他说明自己是否交了夜技。`);
+        else addSpeech(bot, 'intel', target.id, `昨夜我盯了${name}，他整夜没有动静，今天可以暂且放一放。`);
+      } else if (note.skill === 'zhuge') {
+        const [aId, bId] = note.pair;
+        const aName = heroTitle(room, aId), bName = heroTitle(room, bId);
+        if (!note.same) addSpeech(bot, 'intel', aId, `昨夜观星所见，${aName}与${bName}阵营不同，二人之中必有一名内应，先听双方表态。`);
+        else addSpeech(bot, 'intel', aId, `昨夜观星显示${aName}与${bName}阵营相同，若其中一人可疑，另一人也得一并细看。`);
+      } else if (note.skill === 'guan' && note.saved) {
+        const name = heroTitle(room, note.target);
+        addSpeech(bot, 'intel', note.target, `昨夜平安无事，我心里已有数，今日先稳住局势，别误伤${name}。`);
+      } else if (note.skill === 'zhang' && note.blocked) {
+        const name = heroTitle(room, note.target);
+        addSpeech(bot, 'intel', note.target, `昨夜我一声断喝，确实打断了${name}的夜技，他昨夜动过手。`);
+      }
+    }
+  }
+  // 2. 补充至 2-3 条公开推理或内应伪装发言（同日模板去重，避免两将撞句）
+  const usedSpy = new Set(), usedAlly = new Set();
+  const pickUnique = (list, used) => {
+    const avail = list.map((_, i) => i).filter(i => !used.has(i));
+    const idx = avail.length ? avail[randomInt(avail.length)] : randomInt(list.length);
+    used.add(idx);
+    return list[idx];
+  };
+  for (const bot of shuffle(bots)) {
+    if (room.council.speeches.length >= 3) break;
+    if (spoken.has(bot.id)) continue;
+    const others = active.filter(p => p.id !== bot.id).map(p => p.id);
+    if (!others.length) continue;
+    const scores = botSuspicion(room, bot);
+    const pool = room.council.duel ? room.council.duel.filter(id => id !== bot.id) : others;
+    const focusId = pickByScore(pool.length ? pool : others, scores, true);
+    const focusName = heroTitle(room, focusId);
+    const focusScore = scores.get(focusId) ?? 0;
+    if (bot.faction === 'spy') {
+      const lines = [
+        `先别急着一窝蜂跟票，我倒觉得${focusName}的立场有些含糊，先听他解释。`,
+        `现在实锤还不多，盲目冲票容易误伤盟军，我先重点盯着${focusName}。`,
+        `从刚才的局势看，${focusName}的存在感太低了，今天建议把票往他身上压一压。`,
+        `各位稳住阵脚，别被带偏了节奏，我这票暂时偏向${focusName}。`
+      ];
+      addSpeech(bot, 'bluff', focusId, pickUnique(lines, usedSpy));
+    } else if (focusScore >= 30) {
+      addSpeech(bot, 'deduce', focusId, `综合前几轮线索与站边来看，${focusName}的嫌疑最大，我今天准备主投他。`);
+    } else if (room.council.duel) {
+      addSpeech(bot, 'deduce', focusId, `吕布已立下战书，二选一的话我更怀疑${focusName}，再看看其余人表态。`);
+    } else {
+      const lines = [
+        `首轮线索还不算全，大家不妨多对照军令状，我暂且留心${focusName}的动向。`,
+        `结合昨夜出局情况看，我先记${focusName}一笔，等投票前再看是否改票。`,
+        `目前场上风声很紧，${focusName}还没给足交代，我倾向先听听他的态度。`,
+        `若无人跳出铁证，这一轮我准备试探一下${focusName}的反应。`,
+        `先别急着散票，大伙可以一起复盘下昨夜动静，我先看着${focusName}。`
+      ];
+      addSpeech(bot, 'deduce', focusId, pickUnique(lines, usedAlly));
+    }
+  }
+}
+function smartDefenseSpeech(room, bot) {
+  if (!bot?.simulated) return;
+  room.council.speeches ??= [];
+  const rivalId = (room.council.tied || []).find(id => id !== bot.id);
+  const rivalName = rivalId ? heroTitle(room, rivalId) : '对手';
+  const myName = heroTitle(room, bot.id);
+  const text = bot.faction === 'spy'
+    ? `我${myName}绝非内应，这轮平票明显有人在浑水摸鱼，请各位加投${rivalName}，别中了圈套！`
+    : `我是盟军${myName}，若把我放逐只会白白送内应节奏，建议各位把加投票集中给${rivalName}。`;
+  room.council.speeches.push({id: uid(), day: room.day, actor: bot.id, kind: 'defense', target: rivalId ?? null, text});
 }
 function smartVote(room, bot, options) {
   const scores = botSuspicion(room, bot);
@@ -1083,6 +1192,7 @@ function serialize(room, auth) {
       doubleVoter: council.doubleVoter, doubleId: council.doubleId ?? null,
       duel: council.duel, duelId: council.duelId ?? null,
       diaochanId: council.diaochanId ?? null, rescueId: council.rescueId ?? null, tallyId: council.tallyId ?? null,
+      speeches: council.speeches || [],
       tied: council.tied || [], speaker: council.speaker || null
     } : null,
     isHost: auth.host, you: me ? privatePlayer(me) : null,

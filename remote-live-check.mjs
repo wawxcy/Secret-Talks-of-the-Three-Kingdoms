@@ -24,7 +24,7 @@ async function verify() {
   }
   assert.equal(info.status, 200);
   assert.equal(info.data.remote, true);
-  assert.match(info.data.version, /^0\.6\.\d+$/);
+  assert.match(info.data.version, /^0\.7\.\d+$/);
   console.log(`PASS: V${info.data.version} cloud API is available through owner-private access.`);
 
   const created = await call('/api/rooms', 'POST', {hostName: '公网接口验证'});

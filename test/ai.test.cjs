@@ -45,8 +45,9 @@ test('智能演示席绝不泄露 botMemory，且司马懿查出白天将暗杀�
   // 强行安排司马懿(3号)本夜鹰视 0号(曹操, 白天将)
   r.night.skills[r.players[3].id] = {targets: [r.players[0].id]};
   r.night.ready[r.players[3].id] = true;
-  // 0号内应亲自执行暗杀 6号吕布，同时取消关羽可能保护6号的影响
+  // 0号内应亲自执行暗杀 6号吕布，同时取消关羽守护与张飞断喝的随机干扰
   delete r.night.skills[r.players[4].id];
+  delete r.night.skills[r.players[5].id];
   send(r, 0, 'attack', {attackTarget: r.players[6].id, executor: r.players[0].id, expectedAttackRevision: r.night.attackRevision});
   send(r, 0, 'night', {useSkill: false});
   wait(4000);
@@ -102,4 +103,51 @@ test('智能演示席刘备在同伴濒临放逐时可发动共患难，貂蝉�
   }
   assert.ok(discorded > 0, '智能演示席貂蝉应能在窗口期主动发动离间');
   assert.ok(rescued > 0, '智能演示席刘备应能在同伴濒临放逐时发动共患难替死');
+});
+
+test('V0.7 夜间四将私密消息携带结构化元数据，关羽不提前获知挡刀；智能演示席白天与自辩均发表推理发言', t => {
+  const wait = clock(t);
+  const r = g.createAutoRoom('练习玩家', true, true);
+  send(r, 0, 'ready', {ready: true});
+  r.players.forEach((p, i) => {
+    p.heroId = g.HEROES[i].id;
+    p.faction = (i === 0 || i === 7) ? 'spy' : 'ally';
+  });
+  send(r, 0, 'readCard');
+  // 安排夜间四将各自行动：诸葛亮(2)观星(0,1)，司马懿(3)鹰视(0)，关羽(4)守义(6)，张飞(5)断喝(2)
+  r.night.skills = {
+    [r.players[2].id]: {targets: [r.players[0].id, r.players[1].id]},
+    [r.players[3].id]: {targets: [r.players[0].id]},
+    [r.players[4].id]: {targets: [r.players[6].id]},
+    [r.players[5].id]: {targets: [r.players[2].id]}
+  };
+  for (const p of r.players) if (p.simulated) r.night.ready[p.id] = true;
+  send(r, 0, 'attack', {attackTarget: r.players[6].id, executor: r.players[0].id, expectedAttackRevision: r.night.attackRevision});
+  send(r, 0, 'night', {useSkill: false});
+  wait(4000);
+  assert.equal(g.tick(r), true);
+  assert.equal(r.phase, 'discussion');
+  // 核对结构化夜间情报元数据
+  const zhugeMsg = r.players[2].messages[0];
+  assert.deepEqual(zhugeMsg.meta, {hero: 'zhang', skill: '断喝阻断', blocked: true});
+  const simaMsg = r.players[3].messages[0];
+  assert.deepEqual(simaMsg.meta, {hero: 'sima', skill: '鹰视', targets: [r.players[0].id], acted: true});
+  const guanMsg = r.players[4].messages[0];
+  assert.deepEqual(guanMsg.meta, {hero: 'guan', skill: '守义', targets: [r.players[6].id]});
+  assert.equal('saved' in guanMsg.meta, false, '关羽私密消息不应提前透露是否挡刀');
+  const zhangMsg = r.players[5].messages[0];
+  assert.deepEqual(zhangMsg.meta, {hero: 'zhang', skill: '断喝', targets: [r.players[2].id], blocked: true});
+  // 核对智能演示席白天推理发言（2-3 条且含司马懿线索）
+  const speeches = view(r, 0).council.speeches;
+  assert.ok(speeches.length >= 2 && speeches.length <= 3, '白天应生成 2-3 条演示席发言');
+  assert.ok(speeches.some(s => s.actor === r.players[3].id && s.kind === 'intel' && s.text.includes('曹操')));
+  // 制造平票进入自辩，验证演示席自动生成自辩发言
+  r.players[7].skillUsed = true;
+  send(r, 0, 'fastForward');
+  r.players.forEach((p, i) => { if (p.alive) r.council.votes[p.id] = i < 4 ? r.players[1].id : r.players[2].id; });
+  send(r, 0, 'vote', {target: r.players[1].id});
+  wait(4000);
+  g.tick(r);
+  assert.equal(r.phase, 'defense');
+  assert.ok(view(r, 0).council.speeches.some(s => s.kind === 'defense'));
 });
