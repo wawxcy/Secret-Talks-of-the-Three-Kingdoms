@@ -25,7 +25,10 @@ if (require('../package.json').version !== require('../online/package.json').ver
 for (const file of [
   'game.cjs', 'public/app.js', 'public/client.js', 'public/styles.css', 'public/index.html', 'public/lubu.webp',
   'public/heroes/cao.webp', 'public/heroes/guan.webp', 'public/heroes/liu.webp', 'public/heroes/zhuge.webp',
-  'public/heroes/sima.webp', 'public/heroes/zhang.webp', 'public/heroes/diao.webp'
+  'public/heroes/sima.webp', 'public/heroes/zhang.webp', 'public/heroes/diao.webp',
+  'public/audio/voices/lv.mp3', 'public/audio/voices/cao.mp3', 'public/audio/voices/diao_hit.mp3',
+  'public/audio/voices/diao_miss.mp3', 'public/audio/voices/liu.mp3', 'public/audio/voices/zhuge.mp3',
+  'public/audio/voices/sima.mp3', 'public/audio/voices/guan.mp3', 'public/audio/voices/zhang.mp3'
 ]) {
   if (!readFileSync(resolve(root, file)).equals(readFileSync(resolve(root, 'online', file)))) {
     throw new Error(`本机和远程版的 ${file} 不一致，请核对两份源码后重新自测。`);

@@ -13,22 +13,28 @@ const heroAssets = [
   ['/heroes/zhang.webp', 'public/heroes/zhang.webp', 'image/webp'],
   ['/heroes/diao.webp', 'public/heroes/diao.webp', 'image/webp']
 ];
-const [template, css, rules, adapter, app, manifest, ...artData] = await Promise.all([
+const voiceKeys = ['lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
+const [template, css, rules, adapter, app, manifest, ...binData] = await Promise.all([
   read('public/index.html'), read('public/styles.css'),
   read('game.cjs'), read('scripts/solo-client.js'), read('public/app.js'), read('package.json'),
-  ...heroAssets.map(([, file]) => read(file, 'base64'))
+  ...heroAssets.map(([, file]) => read(file, 'base64')),
+  ...voiceKeys.map(key => read(`public/audio/voices/${key}.mp3`, 'base64'))
 ]);
+const artData = binData.slice(0, heroAssets.length);
+const voiceData = binData.slice(heroAssets.length);
+const voiceAssets = Object.fromEntries(voiceKeys.map((key, i) => [key, `data:audio/mpeg;base64,${voiceData[i]}`]));
 const {version} = JSON.parse(manifest);
 const script = `(() => {
 'use strict';
 const VERSION = ${JSON.stringify(version)};
+const VOICE_ASSETS = ${JSON.stringify(voiceAssets)};
 const game = ${webEngine(rules)};
 ${adapter}
 ${app}
 })();`;
 
 // Only trusted build inputs are included. No active seats, server data, or HTTP client.
-const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
 let styles = css;
 for (let i = 0; i < heroAssets.length; i++) {
   const [urlPath, , mime] = heroAssets[i];

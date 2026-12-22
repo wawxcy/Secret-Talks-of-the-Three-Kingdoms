@@ -22,7 +22,16 @@ for (const [route, file, mime] of [
   ['/heroes/zhuge.webp', 'heroes/zhuge.webp', 'image/webp'],
   ['/heroes/sima.webp', 'heroes/sima.webp', 'image/webp'],
   ['/heroes/zhang.webp', 'heroes/zhang.webp', 'image/webp'],
-  ['/heroes/diao.webp', 'heroes/diao.webp', 'image/webp']
+  ['/heroes/diao.webp', 'heroes/diao.webp', 'image/webp'],
+  ['/audio/voices/lv.mp3', 'audio/voices/lv.mp3', 'audio/mpeg'],
+  ['/audio/voices/cao.mp3', 'audio/voices/cao.mp3', 'audio/mpeg'],
+  ['/audio/voices/diao_hit.mp3', 'audio/voices/diao_hit.mp3', 'audio/mpeg'],
+  ['/audio/voices/diao_miss.mp3', 'audio/voices/diao_miss.mp3', 'audio/mpeg'],
+  ['/audio/voices/liu.mp3', 'audio/voices/liu.mp3', 'audio/mpeg'],
+  ['/audio/voices/zhuge.mp3', 'audio/voices/zhuge.mp3', 'audio/mpeg'],
+  ['/audio/voices/sima.mp3', 'audio/voices/sima.mp3', 'audio/mpeg'],
+  ['/audio/voices/guan.mp3', 'audio/voices/guan.mp3', 'audio/mpeg'],
+  ['/audio/voices/zhang.mp3', 'audio/voices/zhang.mp3', 'audio/mpeg']
 ]) {
   assets[route] = {base64: await readFile(path.join(root, 'public', file), 'base64'), mime};
 }

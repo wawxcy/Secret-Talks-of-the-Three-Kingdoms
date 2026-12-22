@@ -18,7 +18,16 @@ const routes = {
   '/heroes/zhuge.webp': ['heroes/zhuge.webp', 'image/webp'],
   '/heroes/sima.webp': ['heroes/sima.webp', 'image/webp'],
   '/heroes/zhang.webp': ['heroes/zhang.webp', 'image/webp'],
-  '/heroes/diao.webp': ['heroes/diao.webp', 'image/webp']
+  '/heroes/diao.webp': ['heroes/diao.webp', 'image/webp'],
+  '/audio/voices/lv.mp3': ['audio/voices/lv.mp3', 'audio/mpeg'],
+  '/audio/voices/cao.mp3': ['audio/voices/cao.mp3', 'audio/mpeg'],
+  '/audio/voices/diao_hit.mp3': ['audio/voices/diao_hit.mp3', 'audio/mpeg'],
+  '/audio/voices/diao_miss.mp3': ['audio/voices/diao_miss.mp3', 'audio/mpeg'],
+  '/audio/voices/liu.mp3': ['audio/voices/liu.mp3', 'audio/mpeg'],
+  '/audio/voices/zhuge.mp3': ['audio/voices/zhuge.mp3', 'audio/mpeg'],
+  '/audio/voices/sima.mp3': ['audio/voices/sima.mp3', 'audio/mpeg'],
+  '/audio/voices/guan.mp3': ['audio/voices/guan.mp3', 'audio/mpeg'],
+  '/audio/voices/zhang.mp3': ['audio/voices/zhang.mp3', 'audio/mpeg']
 };
 const PORT=Number(process.env.PORT||4318);
 const DATA=process.env.SANGUO_DATA_DIR||path.join(__dirname,'data');
@@ -128,7 +137,7 @@ const server=http.createServer(async(req,res)=>{
     const route=routes[u.pathname];if(!route)return reply(res,404,{error:'页面不存在'});
     const [file, mime] = route;
     const content = req.method === 'HEAD' ? undefined : await fs.promises.readFile(path.join(__dirname,'public',file));
-    res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"});res.end(content);
+    res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"});res.end(content);
   }catch(e){if(!e.status)console.error(e);reply(res,e.status||500,{error:e.status?e.message:'服务暂时无法保存或处理操作，请查看主持机日志'});}
 });
 server.listen(PORT,PORT===0?'127.0.0.1':'0.0.0.0',()=>{

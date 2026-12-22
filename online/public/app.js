@@ -50,54 +50,231 @@ function saveNotes() {
   } catch {}
 }
 
-// 零依赖 Web Audio API 国风氛围音效（无外部音频文件，完整兼容离线单文件 CSP）
+// 零依赖电影级多轨国风 Web Audio 音效引擎（大殿混响 + 动态滤波 + 金属/风声噪音 + 五声音阶）
 const sfx = (() => {
-  let ctx = null;
-  function ensureCtx() {
-    if (muted || reducedMotion?.matches) return null;
+  let ctx = null, bus = null, noiseBuf = null;
+  function ensureBus() {
+    if (muted) return null;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
-    if (!ctx) { try { ctx = new AudioCtx(); } catch { return null; } }
+    if (!ctx) {
+      try {
+        ctx = new AudioCtx();
+        const master = ctx.createGain();
+        master.gain.value = 0.85;
+        master.connect(ctx.destination);
+        const dry = ctx.createGain();
+        dry.gain.value = 0.9;
+        dry.connect(master);
+        let wet = dry;
+        if (typeof ctx.createConvolver === 'function') {
+          const sr = ctx.sampleRate, len = Math.floor(sr * 1.35);
+          const ir = ctx.createBuffer(2, len, sr);
+          for (let ch = 0; ch < 2; ch++) {
+            const data = ir.getChannelData(ch);
+            for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.7);
+          }
+          const conv = ctx.createConvolver();
+          conv.buffer = ir;
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass'; lp.frequency.value = 2500;
+          const wetGain = ctx.createGain();
+          wetGain.gain.value = 0.28;
+          conv.connect(lp); lp.connect(wetGain); wetGain.connect(master);
+          wet = conv;
+        }
+        const nLen = Math.floor(ctx.sampleRate * 1.4);
+        noiseBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
+        const nd = noiseBuf.getChannelData(0);
+        for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
+        bus = {ctx, dry, wet};
+      } catch { return null; }
+    }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    return ctx;
+    return bus;
   }
-  function tone(freq, dur, type = 'sine', gain = 0.06, delay = 0, endFreq = null) {
-    const c = ensureCtx();
-    if (!c) return;
-    const t = c.currentTime + delay;
-    const osc = c.createOscillator(), amp = c.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
-    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+  function connectOut(b, node, sendWet = true) {
+    node.connect(b.dry);
+    if (sendWet && b.wet !== b.dry) node.connect(b.wet);
+  }
+  // 真实金属钟磬 / 编钟 / 刀鸣（非谐波泛音叠奏）
+  function bell(freq, dur, gain = 0.08, delay = 0, ratios = [1, 2.01, 2.76, 4.18]) {
+    const b = ensureBus(); if (!b) return;
+    const t = b.ctx.currentTime + delay;
+    ratios.forEach((r, idx) => {
+      const osc = b.ctx.createOscillator(), amp = b.ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq * r, t);
+      const partGain = gain / Math.pow(idx + 1, 1.35);
+      const partDur = dur / (1 + idx * 0.45);
+      amp.gain.setValueAtTime(0.0001, t);
+      amp.gain.linearRampToValueAtTime(partGain, t + 0.006);
+      amp.gain.exponentialRampToValueAtTime(0.0001, t + partDur);
+      osc.connect(amp); connectOut(b, amp, true);
+      osc.start(t); osc.stop(t + partDur + 0.04);
+    });
+  }
+  // 古筝 / 琵琶清越丝弦弹拨（动态低通扫频）
+  function pluck(freq, dur = 0.7, gain = 0.075, delay = 0) {
+    const b = ensureBus(); if (!b) return;
+    const t = b.ctx.currentTime + delay;
+    const osc = b.ctx.createOscillator(), sub = b.ctx.createOscillator();
+    const lp = b.ctx.createBiquadFilter(), amp = b.ctx.createGain();
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(freq, t);
+    sub.type = 'sine'; sub.frequency.setValueAtTime(freq * 2, t);
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(5200, freq * 6), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(480, freq * 1.35), t + dur * 0.65);
     amp.gain.setValueAtTime(0.0001, t);
-    amp.gain.linearRampToValueAtTime(gain, t + 0.015);
+    amp.gain.linearRampToValueAtTime(gain, t + 0.004);
     amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(amp); amp.connect(c.destination);
-    osc.start(t); osc.stop(t + dur + 0.02);
+    osc.connect(lp); sub.connect(lp); lp.connect(amp); connectOut(b, amp, true);
+    osc.start(t); sub.start(t); osc.stop(t + dur + 0.03); sub.stop(t + dur + 0.03);
+  }
+  // 沉稳战鼓 / 重击低频（纯正弦下潜 + 短鼓皮击打噪点，绝不发闷）
+  function impact(startHz, endHz, dur = 0.45, gain = 0.16, delay = 0) {
+    const b = ensureBus(); if (!b) return;
+    const t = b.ctx.currentTime + delay;
+    const osc = b.ctx.createOscillator(), amp = b.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startHz, t);
+    osc.frequency.exponentialRampToValueAtTime(endHz, t + dur * 0.6);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.linearRampToValueAtTime(gain, t + 0.008);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(amp); connectOut(b, amp, true);
+    osc.start(t); osc.stop(t + dur + 0.03);
+    if (noiseBuf) {
+      const src = b.ctx.createBufferSource(), bp = b.ctx.createBiquadFilter(), na = b.ctx.createGain();
+      src.buffer = noiseBuf;
+      bp.type = 'bandpass'; bp.frequency.setValueAtTime(startHz * 2.2, t); bp.Q.value = 1.6;
+      na.gain.setValueAtTime(0.0001, t);
+      na.gain.linearRampToValueAtTime(gain * 0.35, t + 0.004);
+      na.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+      src.connect(bp); bp.connect(na); connectOut(b, na, false);
+      src.start(t); src.stop(t + 0.08);
+    }
+  }
+  // 刀锋破空 / 烈风 / 雷鸣气浪（滤波噪声扫频）
+  function whoosh(fromHz, toHz, q = 3.2, dur = 0.34, gain = 0.09, delay = 0) {
+    const b = ensureBus(); if (!b || !noiseBuf) return;
+    const t = b.ctx.currentTime + delay;
+    const src = b.ctx.createBufferSource(), bp = b.ctx.createBiquadFilter(), amp = b.ctx.createGain();
+    src.buffer = noiseBuf;
+    bp.type = 'bandpass'; bp.Q.value = q;
+    bp.frequency.setValueAtTime(fromHz, t);
+    bp.frequency.exponentialRampToValueAtTime(toHz, t + dur);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.linearRampToValueAtTime(gain, t + dur * 0.22);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp); bp.connect(amp); connectOut(b, amp, true);
+    src.start(t); src.stop(t + dur + 0.04);
   }
   return {
     play(kind) {
-      if (muted || reducedMotion?.matches) return;
+      if (muted) return;
       try {
-        if (kind === 'drum') { tone(118, 0.42, 'sine', 0.1, 0, 48); tone(82, 0.36, 'triangle', 0.05, 0.16, 42); }
-        else if (kind === 'chime') { tone(523.25, 0.55, 'triangle', 0.05, 0); tone(659.25, 0.65, 'sine', 0.04, 0.09); }
-        else if (kind === 'slash') { tone(392, 0.28, 'sawtooth', 0.04, 0, 196); tone(587.3, 0.42, 'triangle', 0.055, 0.06); }
-        else if (kind === 'silk') { tone(440, 0.48, 'sine', 0.05, 0, 493.88); tone(659.25, 0.52, 'triangle', 0.04, 0.1); }
-        else if (kind === 'paper') { tone(740, 0.09, 'triangle', 0.03, 0, 420); }
-        else if (kind === 'wood') { tone(310, 0.1, 'triangle', 0.05, 0, 160); }
-        else if (kind === 'victory') { tone(392, 0.45, 'triangle', 0.05, 0); tone(523.25, 0.5, 'triangle', 0.05, 0.12); tone(659.25, 0.72, 'sine', 0.055, 0.24); }
+        if (kind === 'drum') { impact(125, 46, 0.55, 0.16, 0); impact(96, 40, 0.5, 0.12, 0.22); }
+        else if (kind === 'chime') { bell(523.25, 0.95, 0.07, 0); bell(659.25, 1.1, 0.06, 0.11); bell(783.99, 1.25, 0.055, 0.22); }
+        else if (kind === 'paper') { whoosh(1600, 4200, 1.4, 0.12, 0.055, 0); }
+        else if (kind === 'wood') { impact(460, 190, 0.07, 0.09, 0); }
+        else if (kind === 'victory') {
+          impact(110, 48, 0.6, 0.15, 0);
+          [392, 440, 523.25, 659.25, 783.99].forEach((f, i) => bell(f, 1.1, 0.055, i * 0.09));
+        }
+      } catch {}
+    },
+    skill(heroId, hit = true) {
+      if (muted) return;
+      try {
+        if (heroId === 'lv') {
+          // 吕布搦战：重战鼓 + 方天画戟破空双啸 + 金铁清鸣
+          impact(140, 44, 0.55, 0.18, 0);
+          whoosh(460, 4200, 4.2, 0.28, 0.11, 0.02);
+          whoosh(3200, 880, 3.5, 0.24, 0.08, 0.16);
+          bell(880, 0.95, 0.075, 0.08, [1, 2.15, 3.12]);
+          bell(1318.5, 0.85, 0.05, 0.15, [1, 2.04, 2.91]);
+        } else if (heroId === 'cao') {
+          // 曹操挟令：青铜编钟重叩 + 虎符金石双响
+          impact(112, 42, 0.65, 0.17, 0);
+          bell(220, 1.35, 0.09, 0.02, [1, 2.0, 2.75, 4.1]);
+          bell(329.6, 1.2, 0.07, 0.09, [1, 2.02, 2.9]);
+          bell(1480, 0.45, 0.045, 0.14, [1, 2.4]);
+          bell(1760, 0.55, 0.045, 0.22, [1, 2.3]);
+        } else if (heroId === 'diao') {
+          // 貂蝉离间：古筝五声琶音 + 轻纱拂风 + 命中玉碎叮响
+          whoosh(900, 2800, 2.4, 0.42, 0.05, 0);
+          const notes = hit ? [587.33, 659.25, 783.99, 880, 987.77, 1174.66] : [880, 783.99, 659.25, 587.33];
+          notes.forEach((f, i) => pluck(f, 0.78, 0.07, i * 0.055));
+          if (hit) bell(2349.3, 0.9, 0.045, 0.34, [1, 2.1]);
+        } else if (heroId === 'liu') {
+          // 刘备共患难：仁厚庄重金玉和弦 + 护主共鸣
+          impact(108, 52, 0.65, 0.15, 0);
+          [293.66, 440, 587.33, 739.99].forEach((f, i) => bell(f, 1.25, 0.06, i * 0.065, [1, 2.0, 3.0]));
+          pluck(587.33, 0.9, 0.06, 0.18);
+        } else if (heroId === 'zhuge') {
+          // 诸葛亮观星：星辰玉磬五声上行 + 羽扇微风
+          whoosh(650, 1900, 1.8, 0.36, 0.04, 0);
+          [880, 987.77, 1174.66, 1318.5].forEach((f, i) => bell(f, 0.95, 0.05, i * 0.075, [1, 2.01, 3.02]));
+        } else if (heroId === 'sima') {
+          // 司马懿鹰视：幽暗低频铺底 + 锐利寒芒扫频
+          impact(86, 48, 0.65, 0.13, 0);
+          whoosh(1200, 4400, 5.2, 0.34, 0.075, 0.04);
+          bell(1174.66, 0.85, 0.055, 0.12, [1, 2.38, 3.7]);
+        } else if (heroId === 'guan') {
+          // 关羽守义：青龙刀鸣金属长音 + 沉稳护体
+          impact(122, 54, 0.48, 0.14, 0);
+          whoosh(520, 3200, 4.0, 0.26, 0.085, 0.03);
+          bell(587.33, 1.05, 0.07, 0.06, [1, 2.08, 3.16]);
+          bell(1174.66, 0.9, 0.045, 0.14, [1, 2.02]);
+        } else if (heroId === 'zhang') {
+          // 张飞断喝：重雷双连战鼓爆击 + 震撼冲击波
+          impact(165, 38, 0.52, 0.2, 0);
+          impact(145, 36, 0.58, 0.18, 0.09);
+          whoosh(220, 1800, 1.6, 0.35, 0.12, 0.02);
+          bell(392, 0.7, 0.065, 0.06, [1, 2.32, 3.45]);
+        }
       } catch {}
     }
   };
 })();
 
+// 八将专属台词音频播报（在线读静态 MP3，离线读内嵌 VOICE_ASSETS，零叠音、随时可停）
+const voice = (() => {
+  let player = null, delayTimer = null;
+  function stop() {
+    clearTimeout(delayTimer);
+    delayTimer = null;
+    if (player) {
+      try { player.pause(); player.currentTime = 0; } catch {}
+    }
+  }
+  function play(key, delay = 140) {
+    stop();
+    if (muted || !key || typeof window.Audio !== 'function') return;
+    const src = (typeof VOICE_ASSETS !== 'undefined' && VOICE_ASSETS[key]) || `/audio/voices/${key}.mp3`;
+    delayTimer = setTimeout(() => {
+      if (muted || document.hidden) return;
+      try {
+        player = new window.Audio(src);
+        player.volume = 0.92;
+        const p = player.play();
+        if (p?.catch) p.catch(() => {});
+      } catch {}
+    }, delay);
+  }
+  return {play, stop};
+})();
+
 // Presentation stays outside #app: unrelated room updates cannot restart the scene.
 function closeDuel() {
   clearTimeout(sceneTimer);
+  voice.stop();
   if (scene?.open) scene.close();
 }
 function closeSkillScene() {
   clearTimeout(skillTimer);
+  voice.stop();
   if (skillScene?.open) skillScene.close();
 }
 function closeScenes() { closeDuel(); closeSkillScene(); }
@@ -108,9 +285,10 @@ function playDuel(manual = false) {
   if (still && !manual) return;
   $('#duel-opponent').textContent = heroName(pair[1]);
   $('#duel-skip').textContent = still ? '返回军议' : '跳过 ››';
-  sfx.play('slash');
+  sfx.skill('lv');
+  voice.play('lv', 150);
   scene.showModal();
-  if (!still) sceneTimer = setTimeout(closeDuel, 2350);
+  if (!still) sceneTimer = setTimeout(closeDuel, 2800);
 }
 function playSkillScene(kind, manual = false, day = null) {
   if (!skillScene || skillScene.open || scene?.open || confirmResolve || $('#rules')?.open || document.hidden) return;
@@ -118,10 +296,12 @@ function playSkillScene(kind, manual = false, day = null) {
   if (still && !manual) return;
   const records = state?.voteHistory?.length ? state.voteHistory : (state?.lastVote ? [state.lastVote] : []);
   const vote = day != null ? records.find(r => r.day === day) : state?.lastVote;
-  let kicker = '', title = '', quote = '', call = '', theme = '', aria = '', sound = 'silk';
+  let kicker = '', title = '', quote = '', call = '', theme = '', aria = '', voiceKey = kind, diaoHit = true;
   if (kind === 'diao') {
     const d = vote?.diaochan;
     if (!d) return;
+    diaoHit = !!d.hit;
+    voiceKey = diaoHit ? 'diao_hit' : 'diao_miss';
     const pair = d.targets.map(id => heroName(id)).join(' 与 ');
     kicker = '月下离间 · 貂蝉';
     title = '离间';
@@ -153,7 +333,6 @@ function playSkillScene(kind, manual = false, day = null) {
     call = '曹操发动挟令 · 本日首投一票计两票（弃票计零票）';
     theme = 'theme-cao';
     aria = '玄冠暗金甲胄的曹操';
-    sound = 'slash';
   } else return;
   const print = $('#skill-print');
   if (print) print.className = `skill-print ${theme}`;
@@ -164,9 +343,10 @@ function playSkillScene(kind, manual = false, day = null) {
   $('#skill-quote').textContent = quote;
   $('#skill-call').textContent = call;
   $('#skill-skip').textContent = still ? '返回战局' : '跳过 ››';
-  sfx.play(sound);
+  sfx.skill(kind, diaoHit);
+  voice.play(voiceKey, 150);
   skillScene.showModal();
-  if (!still) skillTimer = setTimeout(closeSkillScene, 2600);
+  if (!still) skillTimer = setTimeout(closeSkillScene, 2950);
 }
 scene?.addEventListener('cancel', () => clearTimeout(sceneTimer));
 skillScene?.addEventListener('cancel', () => clearTimeout(skillTimer));
@@ -319,23 +499,25 @@ async function refresh() {
   } finally { polling = false; }
 }
 async function act(data, expected, message) {
-  if (busy || !session) return;
+  if (busy || !session) return false;
   const active = session, epoch = privacyEpoch;
   busy = true;
   root.setAttribute('aria-busy', 'true');
   try {
     const next = await roomClient.action(active, data, expected);
-    if (active !== session) return;
+    if (active !== session) return false;
     if (data.type === 'next') lastAdvance = Date.now();
     else if (['demoAuto','demoDeclare','demoDuel','undo','reset'].includes(data.type)) lastAdvance = 0;
     receive(next);
     if (message && epoch === privacyEpoch) toast(message);
+    return true;
   } catch (error) {
-    if (active !== session) return;
+    if (active !== session) return false;
     if (error.retryable || error.paused) connected = false;
     updateClock();
     if (epoch === privacyEpoch) toast(error.message);
     if (error.status === 409) setTimeout(refresh, 0);
+    return false;
   } finally {
     busy = false;
     root.removeAttribute('aria-busy');
@@ -1091,7 +1273,8 @@ document.addEventListener('click', async event => {
   if (type === 'toggle-sfx') {
     muted = !muted;
     try { window.localStorage?.setItem('miyi.mute', muted ? '1' : '0'); } catch {}
-    if (!muted) sfx.play('wood');
+    if (muted) voice.stop();
+    else sfx.play('wood');
     return state ? renderGame() : renderLanding();
   }
   if (type === 'hide-guide' || type === 'show-guide') {
@@ -1187,7 +1370,15 @@ document.addEventListener('click', async event => {
   if (!a) return;
   const f = currentForm(), h = getHero(a.heroId), acting = isHost() ? {actAs:a.id} : {};
   const targets = h.type === 'none' ? [] : [f.target1, f.target2].filter(Boolean);
-  if (type === 'submit-night') return send({type:'night', ...acting, useSkill:!!f.useSkill, targets:f.useSkill ? targets : []}, '个人行动已提交');
+  if (type === 'submit-night') {
+    const used = !!f.useSkill, heroId = h.id, privateSelf = !isHost();
+    const ok = await send({type:'night', ...acting, useSkill:used, targets:used ? targets : []}, '个人行动已提交');
+    if (ok && privateSelf) {
+      if (used) { sfx.skill(heroId); voice.play(heroId, 140); }
+      else sfx.play('wood');
+    }
+    return;
+  }
   if (type === 'submit-attack') {
     if (!f.attackTarget || !f.executor) return toast('请选择目标和执行者');
     return send({type:'attack', ...acting, attackTarget:f.attackTarget, executor:f.executor, expectedAttackRevision:f.attackRevision}, '已提交团队选择');

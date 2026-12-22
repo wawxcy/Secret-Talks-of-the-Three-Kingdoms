@@ -73,10 +73,18 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
       return this.read();
     }
   };
+  const playedVoices = [], pendingAudio = [];
+  class MockAudio {
+    constructor(src) { this.src = src; this.volume = 1; this.currentTime = 0; this.paused = false; }
+    play() { playedVoices.push(this.src); return Promise.resolve(); }
+    pause() { this.paused = true; }
+  }
   await app.runInNewContext({
-    document, roomClient, window: {addEventListener, scrollTo() {}, matchMedia: () => ({matches: reducedMotion})},
+    document, roomClient, window: {addEventListener, scrollTo() {}, matchMedia: () => ({matches: reducedMotion}), Audio: MockAudio},
     location: new URL('http://localhost/'), history: {replaceState() {}}, URL, URLSearchParams,
-    setInterval(listener, delay) { if (delay === 1200) events.poll = listener; }, setTimeout() {}, clearTimeout() {}
+    setInterval(listener, delay) { if (delay === 1200) events.poll = listener; },
+    setTimeout(fn, delay) { if (delay === 140 || delay === 150) { pendingAudio.push(fn); return pendingAudio.length; } return 0; },
+    clearTimeout(id) { if (id && pendingAudio[id - 1]) pendingAudio[id - 1] = null; }
   });
   const ui = {
     get html() { return root.innerHTML; },
@@ -86,6 +94,8 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
     get skillTitle() { return skillTitle.textContent; },
     get skillCall() { return skillCall.textContent; },
     get opponent() { return nodes['#duel-opponent'].textContent; },
+    get voices() { return playedVoices; },
+    flushVoices() { while (pendingAudio.length) { const fn = pendingAudio.shift(); fn?.(); } },
     poll() { return events.poll(); },
     setOffline(value) { offline = value; },
     click(action, extra = {}) {
@@ -756,4 +766,50 @@ test('V0.7 夜间情报专属卡片、帐前发言、新手引导收起、私密
   assert.match(zhugeUI.html, /关羽「守义」挡下暗杀/);
   await zhugeUI.click('select-day', {day:'2'});
   assert.match(zhugeUI.html, /第 2 日公开选票/);
+});
+
+test('技能发动同步播放对应武将台词音频，静音与切后台立即停播且不泄密', async () => {
+  const {room, cao, liu, zhuge, guan, lv, diao} = night();
+  teamChoice(room, cao, room.players[5]);
+  const ui = await screen(room, zhuge);
+  // 夜间玩家本人发动观星 -> 触发诸葛亮专属配音
+  await ui.click('toggle-secret');
+  ui.change('useSkill', true);
+  ui.change('target1', cao.id);
+  ui.change('target2', liu.id);
+  await ui.click('submit-night');
+  ui.flushVoices();
+  assert.deepEqual(ui.voices, ['/audio/voices/zhuge.mp3']);
+  // 白天公开发动吕布搦战、曹操挟令、貂蝉离间命中、刘备共患难 -> 依次触发对应配音
+  act(room, null, {type:'next', force:true});
+  await ui.poll();
+  act(room, lv, {type:'skill', targets:[guan.id]});
+  await ui.poll();
+  ui.flushVoices();
+  assert.equal(ui.voices.at(-1), '/audio/voices/lv.mp3');
+  await ui.click('skip-duel');
+  act(room, cao, {type:'skill'});
+  await ui.poll();
+  ui.flushVoices();
+  assert.equal(ui.voices.at(-1), '/audio/voices/cao.mp3');
+  await ui.click('skip-skill-scene');
+  act(room, null, {type:'next'});
+  for (const p of room.players) if (p.alive) act(room, p, {type:'vote', target: p === diao ? guan.id : lv.id});
+  act(room, null, {type:'next'});
+  act(room, diao, {type:'skill', targets:[cao.id, liu.id]});
+  await ui.poll();
+  ui.flushVoices();
+  assert.equal(ui.voices.at(-1), '/audio/voices/diao_hit.mp3');
+  await ui.click('skip-skill-scene');
+  act(room, liu, {type:'skill'});
+  await ui.poll();
+  ui.flushVoices();
+  assert.equal(ui.voices.at(-1), '/audio/voices/liu.mp3');
+  // 开启静音后回看不再播放配音
+  await ui.click('skip-skill-scene');
+  await ui.click('toggle-sfx');
+  const countBefore = ui.voices.length;
+  await ui.click('replay-skill', {kind:'liu', day:'1'});
+  ui.flushVoices();
+  assert.equal(ui.voices.length, countBefore);
 });
