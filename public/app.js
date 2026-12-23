@@ -171,6 +171,7 @@ const sfx = (() => {
     src.start(t); src.stop(t + dur + 0.04);
   }
   return {
+    warm() { ensureBus(); },
     play(kind) {
       if (muted) return;
       try {
@@ -239,31 +240,60 @@ const sfx = (() => {
   };
 })();
 
-// 八将专属台词音频播报（在线读静态 MP3，离线读内嵌 VOICE_ASSETS，零叠音、随时可停）
+// 八将专属台词音频播报（预加载对象池 + 零首播延迟 + 在线/离线统一，绝不叠音）
+const VOICE_KEYS = ['lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
+const SCENE_MS = {lv: 3050, cao: 3550, diao_hit: 2950, diao_miss: 2500, liu: 2850};
 const voice = (() => {
-  let player = null, delayTimer = null;
+  const pool = new Map();
+  let current = null, delayTimer = null, warmed = false;
+  function getAudio(key) {
+    if (typeof window.Audio !== 'function') return null;
+    if (!pool.has(key)) {
+      const src = (typeof VOICE_ASSETS !== 'undefined' && VOICE_ASSETS[key]) || `/audio/voices/${key}.mp3`;
+      const a = new window.Audio(src);
+      a.preload = 'auto';
+      a.volume = 0.94;
+      pool.set(key, a);
+    }
+    return pool.get(key);
+  }
+  function preload() {
+    if (warmed || muted || typeof window.Audio !== 'function') return;
+    warmed = true;
+    for (const key of VOICE_KEYS) {
+      try {
+        const a = getAudio(key);
+        if (a && typeof a.load === 'function') a.load();
+      } catch {}
+    }
+  }
   function stop() {
     clearTimeout(delayTimer);
     delayTimer = null;
-    if (player) {
-      try { player.pause(); player.currentTime = 0; } catch {}
+    if (current) {
+      try { current.pause(); current.currentTime = 0; } catch {}
+      current = null;
     }
   }
-  function play(key, delay = 140) {
+  function play(key, delay = 60) {
     stop();
     if (muted || !key || typeof window.Audio !== 'function') return;
-    const src = (typeof VOICE_ASSETS !== 'undefined' && VOICE_ASSETS[key]) || `/audio/voices/${key}.mp3`;
-    delayTimer = setTimeout(() => {
+    const a = getAudio(key);
+    if (!a) return;
+    const start = () => {
       if (muted || document.hidden) return;
       try {
-        player = new window.Audio(src);
-        player.volume = 0.92;
-        const p = player.play();
+        current = a;
+        a.currentTime = 0;
+        a.volume = 0.94;
+        const p = a.play();
         if (p?.catch) p.catch(() => {});
       } catch {}
-    }, delay);
+    };
+    if (delay <= 0) start();
+    else delayTimer = setTimeout(start, delay);
   }
-  return {play, stop};
+  return {preload, play, stop};
 })();
 
 // Presentation stays outside #app: unrelated room updates cannot restart the scene.
@@ -283,12 +313,14 @@ function playDuel(manual = false) {
   if (!pair || !scene || scene.open || skillScene?.open || confirmResolve || $('#rules')?.open || document.hidden) return;
   const still = reducedMotion?.matches;
   if (still && !manual) return;
+  const dur = SCENE_MS.lv;
+  scene.style?.setProperty?.('--scene-dur', `${dur}ms`);
   $('#duel-opponent').textContent = heroName(pair[1]);
   $('#duel-skip').textContent = still ? '返回军议' : '跳过 ››';
-  sfx.skill('lv');
-  voice.play('lv', 150);
   scene.showModal();
-  if (!still) sceneTimer = setTimeout(closeDuel, 2800);
+  sfx.skill('lv');
+  voice.play('lv', 60);
+  if (!still) sceneTimer = setTimeout(closeDuel, dur);
 }
 function playSkillScene(kind, manual = false, day = null) {
   if (!skillScene || skillScene.open || scene?.open || confirmResolve || $('#rules')?.open || document.hidden) return;
@@ -334,6 +366,8 @@ function playSkillScene(kind, manual = false, day = null) {
     theme = 'theme-cao';
     aria = '玄冠暗金甲胄的曹操';
   } else return;
+  const dur = SCENE_MS[voiceKey] || 3000;
+  skillScene.style?.setProperty?.('--scene-dur', `${dur}ms`);
   const print = $('#skill-print');
   if (print) print.className = `skill-print ${theme}`;
   const art = $('#skill-art');
@@ -343,10 +377,10 @@ function playSkillScene(kind, manual = false, day = null) {
   $('#skill-quote').textContent = quote;
   $('#skill-call').textContent = call;
   $('#skill-skip').textContent = still ? '返回战局' : '跳过 ››';
-  sfx.skill(kind, diaoHit);
-  voice.play(voiceKey, 150);
   skillScene.showModal();
-  if (!still) skillTimer = setTimeout(closeSkillScene, 2950);
+  sfx.skill(kind, diaoHit);
+  voice.play(voiceKey, 60);
+  if (!still) skillTimer = setTimeout(closeSkillScene, dur);
 }
 scene?.addEventListener('cancel', () => clearTimeout(sceneTimer));
 skillScene?.addEventListener('cancel', () => clearTimeout(skillTimer));
@@ -1265,6 +1299,7 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if (type !== 'toggle-sfx') { sfx.warm(); voice.preload(); }
   if (type === 'skip-duel') return closeDuel();
   if (type === 'replay-duel') return playDuel(true);
   if (type === 'skip-skill-scene') return closeSkillScene();
@@ -1374,7 +1409,7 @@ document.addEventListener('click', async event => {
     const used = !!f.useSkill, heroId = h.id, privateSelf = !isHost();
     const ok = await send({type:'night', ...acting, useSkill:used, targets:used ? targets : []}, '个人行动已提交');
     if (ok && privateSelf) {
-      if (used) { sfx.skill(heroId); voice.play(heroId, 140); }
+      if (used) { sfx.skill(heroId); voice.play(heroId, 60); }
       else sfx.play('wood');
     }
     return;

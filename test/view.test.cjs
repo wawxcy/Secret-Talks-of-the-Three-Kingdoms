@@ -83,7 +83,7 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
     document, roomClient, window: {addEventListener, scrollTo() {}, matchMedia: () => ({matches: reducedMotion}), Audio: MockAudio},
     location: new URL('http://localhost/'), history: {replaceState() {}}, URL, URLSearchParams,
     setInterval(listener, delay) { if (delay === 1200) events.poll = listener; },
-    setTimeout(fn, delay) { if (delay === 140 || delay === 150) { pendingAudio.push(fn); return pendingAudio.length; } return 0; },
+    setTimeout(fn, delay) { if (delay > 0 && delay <= 200) { pendingAudio.push(fn); return pendingAudio.length; } return 0; },
     clearTimeout(id) { if (id && pendingAudio[id - 1]) pendingAudio[id - 1] = null; }
   });
   const ui = {
