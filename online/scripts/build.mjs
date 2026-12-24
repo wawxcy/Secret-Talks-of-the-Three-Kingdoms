@@ -16,6 +16,16 @@ for (const [route, file, mime] of [
 }
 for (const [route, file, mime] of [
   ['/lubu.webp', 'lubu.webp', 'image/webp'],
+  ['/camp.webp', 'camp.webp', 'image/webp'],
+  ...['overture','day','night','vote','ally','spy'].map(key=>[`/audio/score/${key}.mp3`,`audio/score/${key}.mp3`,'audio/mpeg']),
+  ['/heroes/zhao.webp', 'heroes/zhao.webp', 'image/webp'],
+  ['/audio/voices/zhao.mp3', 'audio/voices/zhao.mp3', 'audio/mpeg'],
+  ['/heroes/zhou.webp', 'heroes/zhou.webp', 'image/webp'],
+  ['/audio/voices/zhou.mp3', 'audio/voices/zhou.mp3', 'audio/mpeg'],
+  ['/heroes/guo.webp', 'heroes/guo.webp', 'image/webp'],
+  ['/audio/voices/guo.mp3', 'audio/voices/guo.mp3', 'audio/mpeg'],
+  ['/heroes/sun.webp', 'heroes/sun.webp', 'image/webp'],
+  ['/audio/voices/sun.mp3', 'audio/voices/sun.mp3', 'audio/mpeg'],
   ['/heroes/cao.webp', 'heroes/cao.webp', 'image/webp'],
   ['/heroes/guan.webp', 'heroes/guan.webp', 'image/webp'],
   ['/heroes/liu.webp', 'heroes/liu.webp', 'image/webp'],

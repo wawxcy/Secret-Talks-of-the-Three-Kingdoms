@@ -1,5 +1,6 @@
 'use strict';
-// node test/simulate-ai.cjs [局数] [起始局号]，验证智能推理演示席 100 局完整运行、技能覆盖与原席重开。
+// node test/simulate-ai.cjs [局数] [起始局号] [--debate]
+const debate = process.argv.includes('--debate');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {compileFunction} = require('node:vm');
@@ -54,10 +55,30 @@ function play(index, stats) {
       now += (view().duration + 1) * 1000;
       assert.equal(game.tick(room), true);
       if (room.phase === 'discussion') {
+        for (const s of view().council.speeches) {
+          assert.equal(s.kind, 'discussion');
+          assert.deepEqual(Object.keys(s).sort(), ['actor','day','id','kind','target','text']);
+          stats.speech[room.players.find(p => p.id === s.actor).faction]++;
+        }
         if (room.council.doubleVoter) stats.doubleVotes++;
         if (room.council.duel) stats.duels++;
       }
     } else if (room.phase === 'discussion') {
+      if (debate && owner.alive) {
+        let speech = v.council.speeches[0];
+        assert.ok(speech, '存活玩家应有可追问的发言');
+        for (const move of ['ask', 'press', (index + room.day) % 2 ? 'support' : 'doubt']) {
+          act(owner, 'question', {speechId: speech.id, move});
+          const reply = view().council.speeches.at(-1);
+          assert.equal(reply.move, move);
+          assert.equal(reply.replyTo, speech.id);
+          assert.equal(reply.askedBy, owner.id);
+          assert.equal(reply.actor, speech.actor);
+          assert.ok(reply.text);
+          speech = reply;
+          stats.replies++;
+        }
+      }
       act(owner, 'fastForward');
     } else if (room.phase === 'voting' || room.phase === 'revote') {
       if (owner.alive) {
@@ -101,8 +122,15 @@ function play(index, stats) {
 
 const total = Number(process.argv[2] || 100);
 const start = Number(process.argv[3] || 1);
-const stats = {ally: 0, spy: 0, nights: 0, nightSkills: 0, declarations: 0, doubleVotes: 0, duels: 0, diaochan: 0, rescues: 0, revotes: 0};
+const stats = {speech:{ally:0,spy:0}, ally: 0, spy: 0, nights: 0, nightSkills: 0, declarations: 0, doubleVotes: 0, duels: 0, diaochan: 0, rescues: 0, revotes: 0};
+stats.replies = 0;
 for (let i = start; i < start + total; i++) play(i, stats);
+if (debate) {
+  assert.ok(stats.replies > 0 && stats.replies % 3 === 0);
+  console.log('连续三轮问答共收到回应', stats.replies, '次');
+}
+assert.ok(stats.speech.ally && stats.speech.spy, '双方都应参与军议');
+console.log('公开军议发言（终局按实际阵营统计）', stats.speech);
 assert.ok(stats.nightSkills > 100, '智能演示席应频繁发动夜间技能');
 assert.ok(stats.declarations > 50, '智能演示席应主动立军令状');
 assert.ok(stats.doubleVotes > 5 && stats.duels > 5 && stats.diaochan > 5, '智能演示席应覆盖挟令、搦战与离间');

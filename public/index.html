@@ -9,6 +9,12 @@
   <script defer src="/app.js"></script>
 </head>
 <body>
+  <dialog id="gallery" aria-label="武将图鉴"><div class="dialog-head"><h2>武将图鉴</h2><button class="icon-button" data-action="gallery-close" aria-label="关闭图鉴">×</button></div><div id="gallery-main"></div></dialog>
+  <dialog id="career-dialog" aria-label="个人战绩">
+    <div class="dialog-head"><h2>个人战绩</h2><button data-action="close-career" class="icon-button" aria-label="关闭战绩">×</button></div>
+    <div id="career-data"></div>
+  </dialog>
+  <dialog id="mix-dialog" aria-label="军帐音量"><div class="dialog-head"><h2>军帐音量</h2><button data-action="close-mix" class="icon-button" aria-label="关闭音量">×</button></div><div id="mix-sliders"></div><p class="tiny muted">设置保存在此设备。顶部音效键可一键静音。</p></dialog>
   <div id="app"></div><div id="toast" role="status" aria-live="polite"></div>
   <dialog id="duel-scene" aria-labelledby="duel-title" aria-describedby="duel-quote">
     <div class="duel-print">
@@ -27,11 +33,13 @@
   <dialog id="skill-scene" aria-labelledby="skill-title" aria-describedby="skill-quote">
     <div class="skill-print" id="skill-print">
       <div class="skill-art" id="skill-art" role="img" aria-label=""></div>
+      <div class="skill-aura" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="skill-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div class="skill-verse">
         <div class="brush-kicker" id="skill-kicker"></div>
         <h2 id="skill-title"></h2>
         <p id="skill-quote"></p>
+        <div id="skill-targets"></div>
         <div class="skill-call" id="skill-call"></div>
       </div>
       <button id="skill-skip" data-action="skip-skill-scene" autofocus>跳过 <span aria-hidden="true">››</span></button>

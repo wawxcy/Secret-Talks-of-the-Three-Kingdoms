@@ -140,7 +140,7 @@ test('V0.7 夜间四将私密消息携带结构化元数据，关羽不提前获
   // 核对智能演示席白天推理发言（2-3 条且含司马懿线索）
   const speeches = view(r, 0).council.speeches;
   assert.ok(speeches.length >= 2 && speeches.length <= 3, '白天应生成 2-3 条演示席发言');
-  assert.ok(speeches.some(s => s.actor === r.players[3].id && s.kind === 'intel' && s.text.includes('曹操')));
+  assert.ok(speeches.some(s => s.actor === r.players[3].id && s.kind === 'discussion' && s.text.includes('曹操')));
   // 制造平票进入自辩，验证演示席自动生成自辩发言
   r.players[7].skillUsed = true;
   send(r, 0, 'fastForward');
@@ -150,4 +150,64 @@ test('V0.7 夜间四将私密消息携带结构化元数据，关羽不提前获
   g.tick(r);
   assert.equal(r.phase, 'defense');
   assert.ok(view(r, 0).council.speeches.some(s => s.kind === 'defense'));
+});
+
+test('新旧发言在所有玩家视角都去掉阵营提示和内部推断', () => {
+  const r = g.createAutoRoom('练习玩家',true,true);
+  send(r,0,'ready',{ready:true});
+  send(r,0,'readCard');
+  r.council.speeches = ['intel','bluff','deduce','discussion','defense'].map((kind,i)=>({
+    id:String(i), actor:r.players[i+1].id, day:1, kind, text:'我的看法', target:r.players[0].id,
+    source:'sima', stance:1, faction:'spy'
+  }));
+  for (let i=0;i<8;i++) {
+    const speeches = view(r,i).council.speeches;
+    assert.deepEqual(speeches.map(s=>s.kind),['discussion','discussion','discussion','discussion','defense']);
+    for (const s of speeches) assert.deepEqual(Object.keys(s).sort(),['actor','day','id','kind','target','text']);
+  }
+});
+
+test('内应也能报鹰视，追问按存活席限次，同桌收到相同回应，点将限房主', t => {
+  const wait=clock(t);
+  const r=g.createAutoRoom('甲',false,true);
+  g.addPlayer(r,'乙');
+  send(r,0,'fillBots');
+  for(const i of [0,1]) send(r,i,'ready',{ready:true});
+  r.players.forEach((p,i)=>{
+    p.heroId=g.HEROES[i].id;
+    p.faction=[0,3].includes(i)?'spy':'ally';
+  });
+  for(const i of [0,1]) send(r,i,'readCard');
+  const [cao,liu,,sima,,,lv] = r.players;
+  r.night.skills={[sima.id]:{targets:[cao.id]}};
+  send(r,0,'attack',{attackTarget:lv.id,executor:cao.id,expectedAttackRevision:r.night.attackRevision});
+  for(const i of [0,1]) send(r,i,'night',{useSkill:false});
+  wait(6000);
+  g.tick(r);
+  const claim=view(r,1).council.speeches.find(s=>s.actor===sima.id);
+  assert.match(claim.text,/鹰视/);
+  assert.equal(claim.kind,'discussion');
+  assert.throws(()=>send(r,1,'floor',{playerId:liu.id}),{status:403});
+  assert.throws(()=>send(r,0,'floor',{playerId:lv.id}),/存活/);
+  send(r,0,'floor',{playerId:liu.id});
+  assert.equal(view(r,1).council.floor,liu.id);
+  const ask=()=>send(r,1,'question',{speechId:claim.id});
+  ask();
+  const reply=view(r,0).council.speeches.at(-1);
+  assert.equal(reply.replyTo,claim.id);
+  assert.equal(reply.askedBy,liu.id);
+  assert.deepEqual(reply,view(r,1).council.speeches.at(-1));
+  assert.throws(ask,/一次/);
+  send(r,1,'question',{speechId:reply.id,move:'press'});
+  const named=view(r,1).council.speeches.at(-1);
+  assert.match(named.text,/投/);
+  assert.ok(r.players.some(p=>p.id===named.target && p.alive));
+  send(r,1,'question',{speechId:named.id,move:'doubt'});
+  assert.equal(view(r,0).council.speeches.at(-1).move,'doubt');
+  assert.throws(()=>send(r,1,'question',{speechId:claim.id,move:'support'}),/三次/);
+  assert.throws(()=>send(r,0,'question',{speechId:claim.id,move:'other'}),/方式/);
+  assert.throws(()=>send(r,0,'question',{speechId:reply.id}),/本轮/);
+  send(r,0,'fastForward');
+  assert.throws(ask,/军议/);
+  assert.equal(view(r,1).council.floor,null);
 });

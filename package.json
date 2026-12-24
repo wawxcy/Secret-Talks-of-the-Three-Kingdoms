@@ -1,8 +1,8 @@
 {
   "name": "sanguo-miyi-mvp",
-  "version": "0.7.0",
+  "version": "0.11.7",
   "private": true,
-  "description": "三国密议：八人身份推理，含八将写实立绘、核心技能演出、夜间情报卡、新手引导、推理笔记与智能推理发言演示席",
+  "description": "三国密议 · 八将围桌军议、连续质询、分轨配乐、终局评功与个人战绩",
   "scripts": {
     "start": "node server.cjs",
     "solo": "node scripts/build-solo.mjs",

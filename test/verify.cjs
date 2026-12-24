@@ -23,7 +23,13 @@ function run(title, script, ...args) {
 if (!process.getBuiltinModule?.('node:sqlite')) throw new Error('完整自测需要支持 node:sqlite 的 Node.js 22.13 或更高版本。');
 if (require('../package.json').version !== require('../online/package.json').version) throw new Error('本机和远程版的版本号不一致。');
 for (const file of [
+  'public/camp.webp',
+  ...['overture','day','night','vote','ally','spy'].map(key=>'public/audio/score/'+key+'.mp3'),
   'game.cjs', 'public/app.js', 'public/client.js', 'public/styles.css', 'public/index.html', 'public/lubu.webp',
+  'public/heroes/zhao.webp','public/audio/voices/zhao.mp3',
+  'public/heroes/zhou.webp','public/audio/voices/zhou.mp3',
+  'public/heroes/guo.webp','public/audio/voices/guo.mp3',
+  'public/heroes/sun.webp','public/audio/voices/sun.mp3',
   'public/heroes/cao.webp', 'public/heroes/guan.webp', 'public/heroes/liu.webp', 'public/heroes/zhuge.webp',
   'public/heroes/sima.webp', 'public/heroes/zhang.webp', 'public/heroes/diao.webp',
   'public/audio/voices/lv.mp3', 'public/audio/voices/cao.mp3', 'public/audio/voices/diao_hit.mp3',

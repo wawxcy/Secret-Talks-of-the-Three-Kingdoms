@@ -4,7 +4,12 @@ import {webEngine} from '../online/scripts/engine.mjs';
 const root = new URL('../', import.meta.url);
 const read = (name, encoding = 'utf8') => readFile(new URL(name, root), encoding);
 const heroAssets = [
+  ['/camp.webp', 'public/camp.webp', 'image/webp'],
   ['/lubu.webp', 'public/lubu.webp', 'image/webp'],
+  ['/heroes/zhao.webp', 'public/heroes/zhao.webp', 'image/webp'],
+  ['/heroes/zhou.webp', 'public/heroes/zhou.webp', 'image/webp'],
+  ['/heroes/guo.webp', 'public/heroes/guo.webp', 'image/webp'],
+  ['/heroes/sun.webp', 'public/heroes/sun.webp', 'image/webp'],
   ['/heroes/cao.webp', 'public/heroes/cao.webp', 'image/webp'],
   ['/heroes/guan.webp', 'public/heroes/guan.webp', 'image/webp'],
   ['/heroes/liu.webp', 'public/heroes/liu.webp', 'image/webp'],
@@ -13,7 +18,7 @@ const heroAssets = [
   ['/heroes/zhang.webp', 'public/heroes/zhang.webp', 'image/webp'],
   ['/heroes/diao.webp', 'public/heroes/diao.webp', 'image/webp']
 ];
-const voiceKeys = ['lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
+const voiceKeys = ['zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
 const [template, css, rules, adapter, app, manifest, ...binData] = await Promise.all([
   read('public/index.html'), read('public/styles.css'),
   read('game.cjs'), read('scripts/solo-client.js'), read('public/app.js'), read('package.json'),
@@ -21,6 +26,8 @@ const [template, css, rules, adapter, app, manifest, ...binData] = await Promise
   ...voiceKeys.map(key => read(`public/audio/voices/${key}.mp3`, 'base64'))
 ]);
 const artData = binData.slice(0, heroAssets.length);
+const score = Object.fromEntries(await Promise.all(['overture','day','night','vote','ally','spy'].map(async key=>
+  [key,'data:audio/mpeg;base64,'+await read('public/audio/score/'+key+'.mp3','base64')])));
 const voiceData = binData.slice(heroAssets.length);
 const voiceAssets = Object.fromEntries(voiceKeys.map((key, i) => [key, `data:audio/mpeg;base64,${voiceData[i]}`]));
 const {version} = JSON.parse(manifest);
@@ -28,6 +35,7 @@ const script = `(() => {
 'use strict';
 const VERSION = ${JSON.stringify(version)};
 const VOICE_ASSETS = ${JSON.stringify(voiceAssets)};
+const SCORE_ASSETS = ${JSON.stringify(score)};
 const game = ${webEngine(rules)};
 ${adapter}
 ${app}

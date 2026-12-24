@@ -36,7 +36,7 @@ function teamChoice(room, executor, target) {
 }
 
 // Use the real startup, render and event handlers. The room read is a snapshot, just like JSON over HTTP.
-async function screen(room, player = null, {reducedMotion = false} = {}) {
+async function screen(room, player = null, {reducedMotion = false, localStorage} = {}) {
   const events = {};
   const addEventListener = (name, listener) => { events[name] = listener; };
   const root = {setAttribute() {}, removeAttribute() {}};
@@ -53,6 +53,7 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
   const toast = {classList: {toggle() {}}};
   const skillPrint = {className: ''}, skillArt = {setAttribute() {}}, skillTitle = {}, skillQuote = {}, skillCall = {}, skillKicker = {}, skillSkip = {focus() {}};
   const nodes = {'#app': root, '#toast': toast, '#confirm-dialog': dialog, '#confirm-ok': {},
+    '#career-dialog': makeDialog(), '#career-data': {},
     '#duel-scene': scene, '#duel-opponent': {}, '#duel-skip': {focus() {}},
     '#skill-scene': skillDialog, '#skill-print': skillPrint, '#skill-art': skillArt,
     '#skill-kicker': skillKicker, '#skill-title': skillTitle, '#skill-quote': skillQuote,
@@ -80,7 +81,7 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
     pause() { this.paused = true; }
   }
   await app.runInNewContext({
-    document, roomClient, window: {addEventListener, scrollTo() {}, matchMedia: () => ({matches: reducedMotion}), Audio: MockAudio},
+    document, roomClient, window: {localStorage, addEventListener, scrollTo() {}, matchMedia: () => ({matches: reducedMotion}), Audio: MockAudio},
     location: new URL('http://localhost/'), history: {replaceState() {}}, URL, URLSearchParams,
     setInterval(listener, delay) { if (delay === 1200) events.poll = listener; },
     setTimeout(fn, delay) { if (delay > 0 && delay <= 200) { pendingAudio.push(fn); return pendingAudio.length; } return 0; },
@@ -88,6 +89,7 @@ async function screen(room, player = null, {reducedMotion = false} = {}) {
   });
   const ui = {
     get html() { return root.innerHTML; },
+    get career() { return nodes['#career-data'].innerHTML; },
     get toast() { return toast.textContent; },
     get playing() { return scene.open; },
     get skillPlaying() { return skillDialog.open; },
@@ -608,6 +610,47 @@ test('系统开启减少动态效果时，搦战直接显示候选人与投票�
   assert.match(ui.html, /弃票/);
 });
 
+test('战绩按入席者和局号保存，掉线重进不重复，撤销终局后移除并按新结算重记', async () => {
+  const {room, cao, guan, zhang, liu, lv, diao} = night();
+  const data = new Map();
+  const localStorage = {getItem: k => data.get(k), setItem: (k,v) => data.set(k,v)};
+  const history = () => JSON.parse(data.get('miyi.career.v1') || '[]');
+  const advance = () => act(room, null, {type:'next', force:true});
+  act(room, guan, {type:'night', useSkill:true, targets:[liu.id]});
+  act(room, zhang, {type:'night', useSkill:true, targets:[guan.id]});
+  teamChoice(room, cao, liu);
+  advance();
+  for (const target of [diao, zhang, lv]) {
+    advance();
+    advance();
+    if (room.phase === 'diaochan') act(room, null, {type:'skipSkill'});
+    advance();
+    teamChoice(room, cao, target);
+    advance();
+  }
+  assert.equal(room.phase, 'ended');
+  await screen(room, null, {localStorage});
+  assert.equal(history().length, 0);
+  const ui = await screen(room, zhang, {localStorage});
+  assert.equal(ui.html.match(/class="honor"/g).length, 8);
+  await screen(room, zhang, {localStorage});
+  assert.equal(history().length, 1);
+  assert.equal(history()[0].hit, true);
+  await ui.click('career', {filter:'table'});
+  assert.match(ui.career, /声震军帐/);
+  await ui.click('career', {filter:'practice'});
+  assert.doesNotMatch(ui.career, /声震军帐/);
+  act(room, null, {type:'undo'});
+  await ui.visibility(false);
+  assert.equal(history().length, 0);
+  advance();
+  await ui.poll();
+  assert.equal(history().length, 1);
+  await screen(room, guan, {localStorage});
+  assert.equal(history()[0].hit, false);
+  assert.equal(history().length, 2);
+});
+
 test('末夜直接判胜，复盘日期与票簿联动，撤销后公共视图重新隐藏夜间行动', async () => {
   const {room, cao, liu, guan, zhang, diao, lv} = night();
   const advance = () => act(room, null, {type:'next', force:true});
@@ -812,4 +855,94 @@ test('技能发动同步播放对应武将台词音频，静音与切后台立�
   await ui.click('replay-skill', {kind:'liu', day:'1'});
   ui.flushVoices();
   assert.equal(ui.voices.length, countBefore);
+});
+
+test('密令已合上时，失焦和切后台也必须立即收起笔记，不随下一次轮询重现', async () => {
+  const {room, cao, liu} = night();
+  const ui = await screen(room, liu);
+  await ui.click('cycle-note', {id:cao.id});
+  assert.match(ui.html,/note-suspect/);
+  assert.doesNotMatch(ui.html,/class="secret-card/);
+  ui.blur();
+  assert.doesNotMatch(ui.html,/note-suspect/);
+  room.version++;
+  await ui.poll();
+  assert.doesNotMatch(ui.html,/note-suspect/);
+  await ui.click('toggle-notes');
+  assert.match(ui.html,/note-suspect/);
+  ui.visibility(true);
+  assert.doesNotMatch(ui.html,/note-suspect/);
+  await ui.visibility(false);
+  assert.doesNotMatch(ui.html,/note-suspect/);
+});
+
+test('四种夜技仅提交者可见，可重看，失焦关闭，天亮不再播放', async () => {
+  for (const key of ['sima','zhuge','guan','zhang']) {
+    const table = night();
+    const {room, cao, liu, lv} = table;
+    const me = table[key];
+    const player = await screen(room, me);
+    const guest = await screen(room, liu);
+    const host = await screen(room);
+    await player.click('toggle-secret');
+    player.change('useSkill', true);
+    player.change('target1',cao.id);
+    if (key==='zhuge') player.change('target2',liu.id);
+    await player.click('submit-night');
+    assert.ok(player.skillPlaying);
+    assert.equal(player.skillTitle,game.HEROES.find(h=>h.id===key).skill);
+    assert.doesNotMatch(player.skillCall,/成功|命中|阵营|有行动/);
+    for (const other of [guest,host]) {
+      await other.poll();
+      other.flushVoices();
+      assert.ok(!other.skillPlaying);
+      assert.deepEqual(other.voices,[]);
+    }
+    player.blur();
+    player.flushVoices();
+    assert.ok(!player.skillPlaying);
+    assert.deepEqual(player.voices,[]);
+    await player.click('toggle-secret');
+    await player.click('replay-skill',{kind:key});
+    assert.ok(player.skillPlaying);
+    teamChoice(room,cao,lv);
+    act(room,null,{type:'next',force:true});
+    await player.poll();
+    assert.ok(!player.skillPlaying);
+    assert.doesNotMatch(player.html,/重看「/);
+  }
+});
+
+test('少动效时夜技不自动弹窗，手动重看可退出', async () => {
+  const {room,zhang,liu} = night();
+  const ui = await screen(room,zhang,{reducedMotion:true});
+  await ui.click('toggle-secret');
+  ui.change('useSkill',true);
+  ui.change('target1',liu.id);
+  await ui.click('submit-night');
+  assert.ok(!ui.skillPlaying);
+  await ui.click('replay-skill',{kind:'zhang'});
+  assert.ok(ui.skillPlaying);
+  await ui.click('skip-skill-scene');
+  assert.ok(!ui.skillPlaying);
+});
+
+test('主持点将在玩家端同步，切换详情保留标记，开始投票后解除点将', async () => {
+  const {room,cao,liu,guan,lv} = night();
+  teamChoice(room,cao,lv);
+  act(room,null,{type:'next',force:true});
+  const host=await screen(room), guest=await screen(room,liu);
+  assert.equal(guest.html.match(/class="hero-card ring-seat/g).length,8);
+  assert.doesNotMatch(guest.html,/data-field="floor"/);
+  await host.change('floor',guan.id);
+  await guest.poll();
+  assert.match(guest.html,/ring-seat [^"]*speaking[^"]*" data-seat-id="[^"]+"/);
+  assert.match(guest.html,/<strong>关羽<\/strong>/);
+  await guest.click('cycle-note',{id:guan.id});
+  await guest.click('switch-board');
+  assert.match(guest.html,/note-suspect/);
+  assert.doesNotMatch(guest.html,/class="war-table"/);
+  act(room,null,{type:'next'});
+  await guest.poll();
+  assert.equal(game.serialize(room,auth(liu)).council.floor,null);
 });

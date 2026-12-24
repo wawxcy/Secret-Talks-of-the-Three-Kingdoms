@@ -7,11 +7,21 @@ const {randomInt}=require('node:crypto');
 const game=require('./game.cjs');
 const {version}=require('./package.json');
 const routes = {
+  ...Object.fromEntries(['overture','day','night','vote','ally','spy'].map(key=>[`/audio/score/${key}.mp3`,[`audio/score/${key}.mp3`,'audio/mpeg']])),
+  '/camp.webp': ['camp.webp','image/webp'],
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/lubu.webp': ['lubu.webp', 'image/webp'],
+  '/heroes/zhao.webp': ['heroes/zhao.webp', 'image/webp'],
+  '/audio/voices/zhao.mp3': ['audio/voices/zhao.mp3', 'audio/mpeg'],
+  '/heroes/zhou.webp': ['heroes/zhou.webp', 'image/webp'],
+  '/audio/voices/zhou.mp3': ['audio/voices/zhou.mp3', 'audio/mpeg'],
+  '/heroes/guo.webp': ['heroes/guo.webp', 'image/webp'],
+  '/audio/voices/guo.mp3': ['audio/voices/guo.mp3', 'audio/mpeg'],
+  '/heroes/sun.webp': ['heroes/sun.webp', 'image/webp'],
+  '/audio/voices/sun.mp3': ['audio/voices/sun.mp3', 'audio/mpeg'],
   '/heroes/cao.webp': ['heroes/cao.webp', 'image/webp'],
   '/heroes/guan.webp': ['heroes/guan.webp', 'image/webp'],
   '/heroes/liu.webp': ['heroes/liu.webp', 'image/webp'],

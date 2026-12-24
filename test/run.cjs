@@ -1,6 +1,8 @@
 require('./game.test.cjs');
+require('./expansion.test.cjs');
 require('./auto.test.cjs');
 require('./ai.test.cjs');
+require('./strategy.test.cjs');
 require('./http.test.cjs');
 require('./client.test.cjs');
 require('./solo.test.cjs');
