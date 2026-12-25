@@ -311,14 +311,20 @@ function practiceSettings(room) {
 
 const classicIds=HEROES.map(h=>h.id);
 const heroPool=ALL_HEROES.map(h=>h.id);
+// A secret opinion poll is useful, but cannot establish an alignment by itself.
+function scarceIntel(ids) {
+  return !ids.includes('zhuge') && !ids.includes('guo');
+}
 function recommended(ids) {
   const count=list=>list.filter(h=>ids.includes(h)).length;
-  return count(['zhuge','sima','guo','zhou'])>0 && count(['liu','guan','zhao'])<=2 && count(['cao','lv','diao','sun'])<=3;
+  return count(['zhuge','sima','guo'])>0 && !(scarceIntel(ids) && count(['lv','diao','sun'])===3) && count(['liu','guan','zhao'])<=2 && count(['cao','lv','diao','sun'])<=3;
 }
 function setLineup(room,mode,ids) {
   ensure(room.phase==='lobby' && ['classic','random','custom','draft'].includes(mode),'请在准备时选择有效阵容');
   if(mode==='custom') ensure(Array.isArray(ids) && ids.length===8 && new Set(ids).size===8 && ids.every(id=>heroPool.includes(id)),'请选八位不同的武将');
-  room.lineup={mode,ids:mode==='custom'?ids.slice():[],warning:mode==='custom'&&!recommended(ids)};
+  // Flag the pattern seen in the fixed-roster replays, while still allowing experimental tables.
+  const watch=mode==='custom' && !ids.includes('zhuge') && (ids.includes('liu') || !ids.includes('guo'));
+  room.lineup={mode,ids:mode==='custom'?ids.slice():[],watch,warning:mode==='custom'&&!recommended(ids)};
   room.mission='';
   room.history=[];
   for(const p of room.players) if(!p.simulated)p.lobbyReady=false;
@@ -816,7 +822,7 @@ function knownFaction(room, viewer, target) {
 // Preserve public words at the end of each day. Never copy private skill notes to the transcript.
 function rememberCouncil(room) {
   const vote = room.lastVote;
-  if (!vote || vote.day !== room.day || !room.council?.speeches?.length) return;
+  if (!vote || vote.day !== room.day || !room.council?.speeches) return;
   const lines = room.council.speeches.map(s => ({...publicSpeech(s), stance:s.stance || 0, comparison:s.comparison}));
   const evidence = [];
   const reports = new Map();
@@ -866,6 +872,72 @@ function weighComparison(room, bot, line, add) {
   }
 }
 
+// Derive testimony separately for each seat. These notes never travel in a public view.
+function recollect(room, observer) {
+  const memory=new Map();
+  const pact=new Map(), partners=new Map();
+  const remember=id=>{
+    if(!memory.has(id))memory.set(id,{against:0,help:0,broken:0,kept:0,paired:0,shifts:0,days:[]});
+    return memory.get(id);
+  };
+  const ledger=voteHistory(room);
+  for(const day of room.councilHistory || []){
+    const trust=new Set(), seen=new Set();
+    for(const item of day.evidence){
+      const rec=remember(item.actor);
+      if(item.broken)rec.broken++;else rec.kept++;
+    }
+    for(const line of day.lines){
+      if(!line.target || line.actor===line.target || line.kind==='defense')continue;
+      const key=line.actor+'|'+line.target;
+      if(line.stance<0)trust.add(key);
+      if(line.target===observer.id && line.stance && !seen.has(key)){
+        seen.add(key);
+        const rec=remember(line.actor);
+        if(line.stance>0)rec.against++;else rec.help++;
+        rec.days.push(day.day);
+      }
+      if(line.askedBy && line.actor===observer.id && ['doubt','support'].includes(line.move)){
+        const rec=remember(line.askedBy);
+        if(line.move==='doubt')rec.against++;else rec.help++;
+      }
+    }
+    for(const key of trust){
+      const [a,b]=key.split('|');
+      if(trust.has(b+'|'+a))pact.set(key,(pact.get(key)||0)+1);
+    }
+    const vote=ledger.find(v=>v.day===day.day);
+    if(!vote)continue;
+    const ballots=vote.ballots.filter(b=>b.finalTarget && !vote.forced?.includes(b.voter));
+    for(const b of ballots){
+      if(b.finalTarget===observer.id)remember(b.voter).against++;
+      for(const other of ballots)if(b!==other && b.finalTarget===other.finalTarget){
+        const key=b.voter+'|'+other.voter;
+        partners.set(key,(partners.get(key)||0)+1);
+      }
+      if(vote.revote && !vote.revote.forced?.includes(b.voter) && vote.revote.ballots.some(x=>x.voter===b.voter && x.finalTarget && x.finalTarget!==b.finalTarget)
+        && vote.revote.ballots.some(x=>x.finalTarget===b.finalTarget)) remember(b.voter).shifts++;
+    }
+  }
+  for(const [key,n] of pact){
+    const [a,b]=key.split('|');
+    if(b!==observer.id && (n>1 || partners.get(key)>=2))remember(a).paired++;
+  }
+  return memory;
+}
+function memoryInfluence(room,observer,add){
+  if(!room.councilHistory?.length)return;
+  const hero=observer.heroId;
+  for(const [id,m] of recollect(room,observer)){
+    const grudge=hero==='zhang'?12:hero==='lv'?9:hero==='sima'?1:3;
+    const gratitude=hero==='liu'?14:hero==='cao'?1:5;
+    const promise=['guan','zhuge','guo'].includes(hero)?10:4;
+    const coordination=['zhou','cao','sima'].includes(hero)?16:6;
+    const swing=['sun','zhou'].includes(hero)?6:1;
+    const evidence=m.against*grudge-m.help*gratitude+(m.broken-m.kept)*promise+m.paired*coordination+m.shifts*swing;
+    add(id,Math.max(-23,Math.min(32,evidence)));
+  }
+}
 function publicDoubt(room, bot, add) {
   for (const line of room.council?.speeches || []) weighComparison(room,bot,line,add);
   for (const day of room.councilHistory || []) {
@@ -894,8 +966,45 @@ function earlierConflict(room, actor) {
   return '';
 }
 
+// Derived from team membership and public discussion. No pending ballots or other players' notes.
+function spyPlan(room,bot){
+  if(bot.faction!=='spy'||!bot.alive)return null;
+  const seats=living(room), partner=seats.find(p=>p.id!==bot.id && p.faction==='spy');
+  const others=seats.filter(p=>p.faction!=='spy');
+  const lines=room.council?.speeches||[], last=voteHistory(room).at(-1);
+  const threats=id=>new Set(lines.filter(l=>l.target===id && l.stance>0 && l.actor!==bot.id).map(l=>l.actor)).size;
+  const pressure=partner?threats(partner.id):0;
+  const exposed=partner && (earlierConflict(room,partner.id) || (last?.counts[partner.id]||0)>=3);
+  if(partner && seats.length>4 && (pressure>=2 || exposed && pressure))
+    return {mode:'sacrifice',target:partner.id};
+  if(partner && (pressure || exposed || (last?.counts[partner.id]||0)>=1))return {mode:'cover',target:partner.id};
+  const note=room.botMemory?.[bot.id]?.find(n=>n.day===room.day && ['sima','zhuge','guo'].includes(n.skill));
+  if(note)return {mode:'bluff',target:note.target||note.pair[0]};
+  const lv=others.find(p=>p.heroId==='lv' && !p.skillUsed);
+  const candidates=others.filter(p=>p!==lv);
+  const disputed=candidates.find(p=>earlierConflict(room,p.id)||threats(p.id));
+  if(lv && disputed && !room.council.duel)return {mode:'duel',target:disputed.id};
+  const clash=lines.find(s=>s.stance>0 && s.actor!==s.target && others.some(p=>p.id===s.actor) && others.some(p=>p.id===s.target));
+  if(clash)return {mode:'divide',target:clash.target,rival:clash.actor};
+  const target=others.slice().sort((a,b)=>(last?.counts[b.id]||0)-(last?.counts[a.id]||0) || a.seat-b.seat)[0];
+  return {mode:'wait',target:target?.id};
+}
+function tacticalSpeech(room,bot){
+  const plan=spyPlan(room,bot);
+  if(!plan || !plan.target || plan.mode==='bluff')return;
+  const target=plan.target,n=heroTitle(room,target);
+  switch(plan.mode){
+    case 'sacrifice':return {target,stance:1,text:'我先把票压在'+n+'身上。谁有线索能替他作证？'};
+    case 'cover':return {target,stance:-1,text:'我愿意先保'+n+'一轮。总要给人一个辩解的机会。'};
+    case 'duel':return {target,stance:1,text:'我对'+n+'还有疑心。吕布若要下战书，可敢点他的名？',lure:true};
+    case 'divide':return {target,stance:1,text:heroTitle(room,plan.rival)+'刚才质疑了'+n+'，请两位各自讲清依据。'};
+    case 'wait':return {target,stance:0,text:'我想听'+n+'先说。若今日只能投一人，你选谁？'};
+  }
+}
 function coverStory(room, bot) {
   if (bot.faction !== 'spy') return;
+  const planned=tacticalSpeech(room,bot);
+  if(planned)return planned;
   const partner = living(room).find(p => p.id !== bot.id && p.faction === 'spy');
   if (!partner) return;
   const votes = voteHistory(room).at(-1);
@@ -920,6 +1029,7 @@ function botSuspicion(room, bot) {
   const votes = voteHistory(room);
 
   publicDoubt(room, bot, add);
+  memoryInfluence(room,bot,add);
   const inquiry=room.council?.inquiry;
   if(inquiry?.same) {
     // Only a participant knows which name the pair agreed on.
@@ -1037,6 +1147,7 @@ function pickByScore(ids, scores, preferHigh = true) {
 function smartNight(room, bots) {
   const active = living(room);
   const spies = bots.filter(p => p.faction === 'spy');
+  const scarce=scarceIntel(active.map(p=>p.heroId));
   const humanSpy = room.auto && active.some(p => p.faction === 'spy' && !p.simulated);
   if (spies.length && !humanSpy && !room.night.attack) {
     const spyLead = spies[0];
@@ -1064,17 +1175,17 @@ function smartNight(room, bots) {
         const rest = pickPool.filter(id => id !== first);
         targets = [first, rest[randomInt(rest.length)]];
         useSkill = true;
-      } else if (hero.id === 'sima' && others.length >= 1 && (room.day > 1 || randomInt(100) < 75)) {
+      } else if (hero.id === 'sima' && others.length >= 1 && (room.day > 1 || scarce || randomInt(100) < 75)) {
         const dayHeroes = others.filter(id => heroOf(room, getPlayer(room, id))?.timing !== 'night');
         const pool = dayHeroes.length ? dayHeroes : others;
         targets = [pickByScore(pool, scores, true)];
         useSkill = true;
-      } else if (hero.id === 'guan' && (room.day > 1 || randomInt(100) < 60)) {
+      } else if (hero.id === 'guan' && (scarce || room.day > 1 || randomInt(100) < 60)) {
         const candidates = active.map(p => p.id);
         const danger = new Map(active.map(p => {
           const valuable = ['zhuge','sima','cao','guan'].includes(p.heroId);
           const witness = room.declarations.some(d => d.actor === p.id && ['acted','spy'].includes(d.kind));
-          return [p.id, (valuable ? 24 : 0) + (witness ? 10 : 0) - Math.min(35,scores.get(p.id) || 0)];
+          return [p.id, (scarce && p.heroId==='sima' ? 60 : valuable ? 24 : 0) + (witness ? 10 : 0) - Math.min(35,scores.get(p.id) || 0)];
         }));
         targets = [bot.faction === 'ally' ? pickByScore(candidates,danger) : bot.id];
         useSkill = true;
@@ -1085,6 +1196,10 @@ function smartNight(room, bots) {
         targets=[pickByScore(others,danger)];
         useSkill=danger.get(targets[0])>=0;
         if(!useSkill)targets=[];
+      } else if (hero.id==='zhang' && bot.faction==='ally' && scarce) {
+        // With few sources of evidence, do not blindly interrupt the only investigator.
+        const threats=others.filter(id=>heroOf(room,getPlayer(room,id))?.timing==='night' && scores.get(id)>=32);
+        if(threats.length){targets=[pickByScore(threats,scores)];useSkill=true;}
       } else if (hero.id === 'zhang' && others.length >= 1 && (room.day > 1 || randomInt(100) < 50)) {
         const nightTargets = others.filter(id => heroOf(room, getPlayer(room, id))?.timing === 'night' &&
           (bot.faction !== 'spy' || getPlayer(room, id).faction !== 'spy'));
@@ -1160,6 +1275,10 @@ function smartDiscussion(room) {
   }
   if (entries.length) declare(room, entries);
   smartSpeeches(room);
+  // The challenged ally decides for himself. A public invitation can also come from another ally.
+  const bait=room.council.speeches.find(s=>s.lure && s.actor!==lv?.id && s.target!==lv?.id);
+  if(bait && lv && !lv.skillUsed && !room.council.duel && botSuspicion(room,lv).get(bait.target)>=0 && randomInt(100)<45)
+    castSkill(room,lv,[bait.target]);
   const zhou=bots.find(p=>p.heroId==='zhou' && !p.skillUsed);
   if(zhou && (room.day>1 || randomInt(100)<62)){
     const ids=living(room).filter(p=>p!==zhou).map(p=>p.id);
@@ -1174,14 +1293,15 @@ function heroTitle(room, id) {
   return heroOf(room, p)?.name || p.name;
 }
 // 两阵营使用同一套公开口径。私下是否说谎只影响这一次陈述，不存入发言记录。
-function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo}) {
+function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation}) {
   return {id, day, actor, kind: kind === 'defense' ? 'defense' : 'discussion', target: target ?? null, text,
-    ...(intent ? {intent} : {}), ...(respondsTo ? {respondsTo} : {}),
+    ...(citation ? {citation} : {}), ...(intent ? {intent} : {}), ...(respondsTo ? {respondsTo} : {}),
     ...(replyTo ? {replyTo, askedBy, move:move || 'ask'} : {})};
 }
 function claimFor(room, bot, note) {
   const name = id => heroTitle(room, id);
-  const invert = bot.faction === 'spy' && randomInt(100) < LEVELS[room.difficulty || 'normal'].bluff;
+  const threshold=LEVELS[room.difficulty || 'normal'].bluff;
+  const invert = bot.faction==='spy' && randomInt(100)<(spyPlan(room,bot)?.mode==='bluff' ? Math.min(90,threshold+5) : threshold);
   const id = note.target;
   if(note.skill==='guo' && getPlayer(room,id).alive) {
     if(randomInt(100)<(bot.faction==='spy'?35:12))return;
@@ -1216,10 +1336,10 @@ function smartSpeeches(room) {
   const speeches = room.council.speeches = [];
   const title = id => heroTitle(room, id);
   const said = bot => speeches.some(s => s.actor === bot.id);
-  const say = (bot, {target, text, stance, source, comparison}) => {
+  const say = (bot, {target, text, stance, source, comparison, lure}) => {
     const t = TEMPER[bot.heroId];
     text = t.lead + text;
-    speeches.push({id:uid(), day:room.day, actor:bot.id, kind:'discussion', target, text, stance, source, comparison});
+    speeches.push({id:uid(), day:room.day, actor:bot.id, kind:'discussion', target, text, stance, source, comparison, lure});
   };
   // 两名有线索者优先，留一席应答。两边都能报告同一类技能。
   for (const bot of bots) {
@@ -1239,7 +1359,7 @@ function smartSpeeches(room) {
     const challenged = speeches.find(s => s.stance > 0 && bots.some(b => b.id === s.target && !said(b)));
     const bot = responders.find(b => !said(b) && b.id === challenged?.target) || responders.find(b => !said(b));
     if (!bot) break;
-    const story = room.difficulty !== 'easy' && !challenged && coverStory(room, bot);
+    const story = (!challenged || (bot.faction==='spy' && spyPlan(room,bot)?.mode==='cover')) && (room.difficulty !== 'easy' || randomInt(100)<20) && coverStory(room, bot);
     if (story) {
       say(bot, story);
       continue;
@@ -1266,8 +1386,19 @@ function smartSpeeches(room) {
     } else if (room.council.duel) {
       text = `战书已下，二选一我倾向投${n}。你们怎么看？`;
     }
+    if(!text && !room.council.duel && !challenged && living(room).some(p=>p.heroId==='lv' && p.id!==target && p!==bot && !p.skillUsed) && randomInt(100)<14){
+      say(bot,{target,stance:1,text:'我对'+n+'还有疑心。吕布若要下战书，可敢点他的名？',lure:true});continue;
+    }
+    const clash=speeches.find(s=>s.target===target && s.actor!==bot.id && s.actor!==target && s.stance>0);
+    if(!text && clash)text=title(clash.actor)+'刚才质疑了'+n+'，请两位各自讲清依据。';
+    if(!text && !challenged && bot.faction==='ally' && randomInt(100)<18){
+      const defended=pickByScore(choices,scores,false);
+      if(scores.get(defended)<0){
+        say(bot,{target:defended,stance:-1,text:'我愿意先保'+title(defended)+'一轮。总要给人一个辩解的机会。'});continue;
+      }
+    }
     if (!text && bot.heroId === 'cao') text = '今日我先点' + n + '。有意同投的，先说说各自的理由。';
-    if (!text && bot.heroId === 'sima' && room.day >= 2) text = '前一轮我听得多，说得少。今日该请' + n + '亮明立场了。';
+    if (!text && bot.heroId === 'sima' && room.day >= 2) text = '眼下众说纷纭。今日该请' + n + '亮明立场了。';
     if (!text && bot.heroId === 'liu' && speeches.some(s => s.target === target && s.stance > 0) && scores.get(target) < 20) {
       say(bot, {target, stance:-1, text:'我愿意先保' + n + '。总要给人一个辩解的机会。'});
       continue;
@@ -1321,6 +1452,73 @@ function answerStatement(room, line) {
     respondsTo:line.id, target, stance, text:t.reply + text});
 }
 
+// Reconstruct citations from the public record. Never accept a client-supplied quote.
+function publicEvidence(room,ref){
+  ensure(ref && typeof ref.id==='string' && Number.isInteger(ref.day) && ref.day>=1 && ref.day<=room.day,'无效证据');
+  const day=ref.day,stamp='第'+day+'日', name=id=>heroTitle(room,id);
+  if(ref.kind==='speech'){
+    const lines=day===room.day?room.council.speeches:room.councilHistory.find(d=>d.day===day)?.lines;
+    const s=lines?.find(s=>s.id===ref.id);
+    ensure(s,'没有这条公开发言');
+    const excerpt=s.text.length<=76?s.text:s.text.slice(0,75)+'…';
+    return {actor:s.actor,quote:stamp+'发言「'+excerpt+'」',line:s};
+  }
+  if(ref.kind==='order'){
+    const d=room.declarations.find(d=>d.actor===ref.id && d.day===day);
+    ensure(d,'未找到这份军令状');
+    const n=d.target?name(d.target):'';
+    const words={spy:'怀疑'+n+'是内应',ally:'相信'+n+'是盟军',acted:'认为'+n+'昨夜有行动',idle:'认为'+n+'昨夜无行动',vote:'承诺首投'+n,abstain:'承诺弃票'};
+    return {actor:d.actor,quote:stamp+'军令状「'+words[d.kind]+'」',order:d};
+  }
+  ensure(['first','runoff'].includes(ref.kind) && day<room.day,'只能引用已开票的往日记录');
+  const vote=voteHistory(room).find(v=>v.day===day);
+  const round=ref.kind==='first'?vote:vote?.revote;
+  const b=round?.ballots.find(b=>b.voter===ref.id);
+  ensure(b,'没有这张公开选票');
+  const forced=!!round.forced?.includes(b.voter);
+  return {actor:b.voter,quote:stamp+(ref.kind==='first'?'首投':'加投')+(forced?'未交，按弃票计':b.finalTarget?'投给'+name(b.finalTarget):'弃票'),ballot:b,forced,vote};
+}
+function confront(room,player,{ref,mode}){
+  ensure(room.phase==='discussion' && player.alive && !player.simulated,'只能在军议时对质');
+  const questions={why:'当时有何依据？',counter:'这条线索还说服不了我，请给出旁证。',accept:'我暂时接受你的解释。',accuse:'我怀疑你的立场，请当众回应。'};
+  ensure(typeof mode==='string' && Object.hasOwn(questions,mode),'请选择对质方式');
+  const lines=room.council.speeches;
+  ensure(turnsUsed(lines,player.id)<3,'今天已发言三次');
+  const fact=publicEvidence(room,ref);
+  const actor=getPlayer(room,fact.actor);
+  ensure(actor.alive && actor!==player,'只能与另一名存活武将对质');
+  const key=[ref.kind,ref.day,ref.id,mode].join('/');
+  ensure(!lines.some(l=>l.actor===player.id && l.citeKey===key),'已用相同证据提出过此问题');
+  const stance=mode==='accept'?-1:mode==='why'?0:1;
+  const line={id:uid(),actor:player.id,target:actor.id,day:room.day,kind:'discussion',intent:'confront',stance,citeKey:key,
+    citation:{kind:ref.kind,id:ref.id,day:ref.day,mode},text:heroTitle(room,actor.id)+'，'+fact.quote+'。'+questions[mode]};
+  lines.push(line);
+  if(!actor.simulated||!room.smartBots)return;
+  const prev=voteHistory(room).find(v=>v.day===ref.day);
+  const first=prev?.ballots.find(b=>b.voter===actor.id);
+  const commitment=room.declarations.find(d=>d.actor===actor.id && d.day===ref.day && ['vote','abstain'].includes(d.kind));
+  const conflict=room.councilHistory.find(h=>h.day===ref.day)?.evidence.find(e=>e.actor===actor.id && e.broken);
+  const name=id=>heroTitle(room,id);
+  let reply;
+  if(mode==='accept')reply='多谢。我的话到底有几分可信，还请对照下一轮票簿。';
+  else if(fact.forced || prev?.forced?.includes(actor.id) && ref.kind!=='runoff')reply=(ref.kind==='runoff'?'那轮加投':'那轮首投')+'我没能交票，簿上按弃票计，不能拿它断定我的立场。';
+  else if(commitment?.target && prev?.duel && !prev.duel.includes(commitment.target))
+    reply='搦战只准投'+prev.duel.map(name).join('、')+'。我原先承诺投的'+name(commitment.target)+'已不在其中。';
+  else if(conflict)reply=conflict.fact+'我改了判断，你可以继续问我的票向。';
+  else if(fact.ballot){
+    const other=fact.ballot.finalTarget && getPlayer(room,fact.ballot.finalTarget);
+    reply=!other?'这一轮我选择弃票，凭当时的线索我不愿点名。':
+      !other.alive?'我投的'+name(other.id)+'后来亮明是'+(other.faction==='spy'?'内应':'盟军')+'。这一票可以复查。':
+      '我当时盯的是'+name(other.id)+'，他还在席上，何不也听他解释？';
+  }else if(first && commitment && first.originalTarget===commitment.target)reply='对照当日首投，我履行了这份军令状。我也愿听你为何质疑。';
+  else if(fact.line?.target && fact.line.target!==actor.id){
+    const other=fact.line.target;
+    const witness=lines.find(s=>s!==line && s.actor!==actor.id && s.target===other && s.stance>0);
+    reply=witness?name(witness.actor)+'今天也质疑过'+name(other)+'。我们可以各自说说理由。':
+      '当时我谈的是'+name(other)+'。这只是我的判断，你若有相反的证据，请拿出来。';
+  }else reply='我的判断可能有错。你可以对照我的首投，看看我是否言行一致。';
+  lines.push({id:uid(),day:room.day,actor:actor.id,kind:'discussion',target:player.id,stance:0,respondsTo:line.id,text:TEMPER[actor.heroId].reply+reply});
+}
 function speak(room, player, {intent, target}) {
   ensure(room.phase === 'discussion' && player.alive && !player.simulated, '存活玩家可在白天军议发言');
   const speeches = room.council.speeches ??= [];
@@ -1558,6 +1756,14 @@ function smartVote(room, bot, options) {
     if (base.has(room.ownerId)) base.set(room.ownerId, base.get(room.ownerId) - (room.difficulty === 'easy' ? 7 : 3));
   }
   const scores = personalScores(bot.heroId,base,statements,pledge?.target);
+  const plan=spyPlan(room,bot);
+  if(plan && scores.has(plan.target)){
+    const weight=room.difficulty==='easy'?0.35:room.difficulty==='hard'?1:0.7;
+    if(plan.mode==='sacrifice' && room.phase==='voting')scores.set(plan.target,65*weight);
+    if(plan.mode==='divide' || plan.mode==='duel')scores.set(plan.target,scores.get(plan.target)+13*weight);
+    if(plan.mode==='wait' && living(room).length<=5)scores.set(plan.target,scores.get(plan.target)+12*weight);
+    if(plan.mode==='cover')scores.set(plan.target,-240);
+  }
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
   const best = Math.max(...nonSelf.map(id => scores.get(id)));
@@ -1574,7 +1780,12 @@ function smartWindow(room) {
     if (room.day === 1 && randomInt(100) >= 60) return false;
     // 绝不偷看未公开选票：仅依据公开军令状与推理倾向猜测哪两人最可能同投一人
     const scores = botSuspicion(room, diao);
-    const likelyVoters = [...others].sort((a, b) => {
+    // An ally should not cancel two publicly pledged votes against her own prime suspect.
+    const danger = pickByScore(others.map(p=>p.id),scores);
+    const avoids = new Set(room.declarations.filter(d=>d.day===room.day && d.kind==='vote' && d.target===danger).map(d=>d.actor));
+    const pool = diao.faction==='ally' ? others.filter(p=>!avoids.has(p.id)) : others;
+    if(pool.length<2)return false;
+    const likelyVoters = [...pool].sort((a, b) => {
       const da = room.declarations.some(d => d.actor === a.id && d.day === room.day) ? 1 : 0;
       const db = room.declarations.some(d => d.actor === b.id && d.day === room.day) ? 1 : 0;
       if (db !== da) return db - da;
@@ -1781,6 +1992,7 @@ function performAction(room, auth, data) {
       break;
     case 'question': return questionBot(room, seat(), data.speechId, data.move);
     case 'suspect': return submitSuspicion(room,seat(),data.target);
+    case 'confront':return confront(room,seat(),data);
     case 'speak': return speak(room, seat(), data);
     case 'floor':
       if (room.auto) requireOwner(); else requireHost();
@@ -1962,7 +2174,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  ALL_HEROES, recommended,
+  ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

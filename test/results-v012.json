@@ -1,0 +1,240 @@
+{
+  "groups": [
+    {
+      "mode": "classic",
+      "games": 125000,
+      "allyWins": 57872,
+      "allyPercent": 46.3,
+      "rosters": 1,
+      "replays": 296797,
+      "nights": 303628,
+      "levels": {
+        "easy": {
+          "games": 41667,
+          "ally": 18491,
+          "player": 20594
+        },
+        "normal": {
+          "games": 41667,
+          "ally": 19084,
+          "player": 19009
+        },
+        "hard": {
+          "games": 41666,
+          "ally": 20297,
+          "player": 17602
+        }
+      }
+    },
+    {
+      "mode": "random",
+      "games": 125000,
+      "allyWins": 58332,
+      "allyPercent": 46.67,
+      "rosters": 301,
+      "replays": 296126,
+      "nights": 301930,
+      "levels": {
+        "easy": {
+          "games": 41667,
+          "ally": 18389,
+          "player": 20307
+        },
+        "normal": {
+          "games": 41667,
+          "ally": 19249,
+          "player": 19421
+        },
+        "hard": {
+          "games": 41666,
+          "ally": 20694,
+          "player": 17930
+        }
+      }
+    },
+    {
+      "mode": "draft",
+      "games": 125000,
+      "allyWins": 57625,
+      "allyPercent": 46.1,
+      "rosters": 495,
+      "replays": 296264,
+      "nights": 302940,
+      "levels": {
+        "easy": {
+          "games": 41667,
+          "ally": 18129,
+          "player": 20231
+        },
+        "normal": {
+          "games": 41667,
+          "ally": 18963,
+          "player": 19221
+        },
+        "hard": {
+          "games": 41666,
+          "ally": 20533,
+          "player": 17735
+        }
+      }
+    },
+    {
+      "mode": "all",
+      "games": 125000,
+      "allyWins": 57500,
+      "allyPercent": 46,
+      "rosters": 495,
+      "replays": 295957,
+      "nights": 302490,
+      "levels": {
+        "easy": {
+          "games": 41667,
+          "ally": 18189,
+          "player": 20468
+        },
+        "normal": {
+          "games": 41667,
+          "ally": 18887,
+          "player": 19146
+        },
+        "hard": {
+          "games": 41666,
+          "ally": 20424,
+          "player": 17913
+        }
+      }
+    }
+  ],
+  "fixed": [
+    {
+      "mode": "guo+liu+lv+sun+zhang+zhao+zhou+zhuge",
+      "games": 9000,
+      "allyWins": 4184,
+      "allyPercent": 46.49,
+      "rosters": 1,
+      "replays": 21357,
+      "nights": 21570,
+      "levels": {
+        "easy": {
+          "games": 3000,
+          "ally": 1272,
+          "player": 1427
+        },
+        "normal": {
+          "games": 3000,
+          "ally": 1405,
+          "player": 1418
+        },
+        "hard": {
+          "games": 3000,
+          "ally": 1507,
+          "player": 1304
+        }
+      }
+    },
+    {
+      "mode": "diao+guan+guo+sun+zhang+zhao+zhou+zhuge",
+      "games": 9000,
+      "allyWins": 4439,
+      "allyPercent": 49.32,
+      "rosters": 1,
+      "replays": 21512,
+      "nights": 22134,
+      "levels": {
+        "easy": {
+          "games": 3000,
+          "ally": 1362,
+          "player": 1451
+        },
+        "normal": {
+          "games": 3000,
+          "ally": 1463,
+          "player": 1416
+        },
+        "hard": {
+          "games": 3000,
+          "ally": 1614,
+          "player": 1365
+        }
+      }
+    },
+    {
+      "mode": "cao+guo+liu+lv+sima+sun+zhao+zhou",
+      "games": 9000,
+      "allyWins": 3814,
+      "allyPercent": 42.38,
+      "rosters": 1,
+      "replays": 21036,
+      "nights": 21296,
+      "levels": {
+        "easy": {
+          "games": 3000,
+          "ally": 1208,
+          "player": 1361
+        },
+        "normal": {
+          "games": 3000,
+          "ally": 1246,
+          "player": 1297
+        },
+        "hard": {
+          "games": 3000,
+          "ally": 1360,
+          "player": 1187
+        }
+      }
+    },
+    {
+      "mode": "diao+guan+liu+lv+sima+sun+zhang+zhou",
+      "games": 9000,
+      "allyWins": 3556,
+      "allyPercent": 39.51,
+      "rosters": 1,
+      "replays": 20926,
+      "nights": 21561,
+      "levels": {
+        "easy": {
+          "games": 3000,
+          "ally": 1158,
+          "player": 1457
+        },
+        "normal": {
+          "games": 3000,
+          "ally": 1179,
+          "player": 1372
+        },
+        "hard": {
+          "games": 3000,
+          "ally": 1219,
+          "player": 1218
+        }
+      }
+    },
+    {
+      "mode": "cao+guo+sima+sun+zhang+zhao+zhou+zhuge",
+      "games": 9000,
+      "allyWins": 4569,
+      "allyPercent": 50.77,
+      "rosters": 1,
+      "replays": 21339,
+      "nights": 21570,
+      "levels": {
+        "easy": {
+          "games": 3000,
+          "ally": 1440,
+          "player": 1461
+        },
+        "normal": {
+          "games": 3000,
+          "ally": 1530,
+          "player": 1423
+        },
+        "hard": {
+          "games": 3000,
+          "ally": 1599,
+          "player": 1296
+        }
+      }
+    }
+  ]
+}

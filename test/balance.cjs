@@ -26,11 +26,13 @@ const engine = {exports:{}};
 load(engine, name => name === 'node:crypto' ? fixture : require(name), {now: () => now});
 const game = engine.exports;
 const levels = ['easy', 'normal', 'hard'];
+const app=readFileSync(require.resolve('../public/app.js'),'utf8');
+const replay=compileFunction(app.slice(app.indexOf('function branchResult('),app.indexOf('function branchPanel('))+'\nreturn branchResult;')();
 const stats = {
   levels:Object.fromEntries(levels.map(id => [id,{games:0,ally:0,player:0,passed:0,playerSpy:0,spyWins:0,earlyDeath:0}])),
   heroes:Object.fromEntries(game.ALL_HEROES.map(h => [h.id,{ally:0,spy:0,allyWins:0,spyWins:0,
     uses:0, hits:0, firstNight:0, firstExile:0}])),
-  rosters:{},talks:0, changedRounds:0, votes:0, changedVotes:0, nights:0, archives:0
+  replays:0,rosters:{},talks:0, changedRounds:0, votes:0, changedVotes:0, nights:0, archives:0
 };
 
 // All choices for seat 1 use its serialized view. Never read the opponents' private state.
@@ -165,6 +167,13 @@ function play(index) {
   if (end.training.passed) level.passed++;
   stats.nights += end.day;
   stats.archives += end.pastCouncils.length;
+  for(const vote of end.voteHistory){
+    const calc=replay(end,vote.day);
+    assert.deepEqual(calc.first,vote.counts);
+    assert.deepEqual(calc.recast,vote.revote?.counts||{});
+    assert.equal(calc.executed,vote.executed);
+    stats.replays++;
+  }
   const firstNight = end.recap.nights[0];
   const lineup=end.players.map(p=>p.heroId).sort().join('+');
   const record=stats.rosters[lineup]??={games:0,ally:0};
