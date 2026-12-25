@@ -319,12 +319,37 @@ function recommended(ids) {
   const count=list=>list.filter(h=>ids.includes(h)).length;
   return count(['zhuge','sima','guo'])>0 && !(scarceIntel(ids) && count(['lv','diao','sun'])===3) && count(['liu','guan','zhao'])<=2 && count(['cao','lv','diao','sun'])<=3;
 }
+function lineupAdvice(ids) {
+  const n=group=>group.filter(id=>ids.includes(id)).length;
+  const info=n(['zhuge','sima','guo']), control=n(['diao','lv','sun','cao']), guard=n(['zhao','liu','guan']);
+  const advice=!info?'建议换入诸葛亮或司马懿提供线索。':!ids.includes('zhuge')&&control>=3?'改票手段多，建议用诸葛亮替换一名控票武将。':guard>2?'保护过多，可换入查验武将。':'可按喜好调整，郭嘉需要出局才能查验。';
+  return {info,control,guard,advice};
+}
+// Weigh one public claim per source. An accusation remains a claim, even for a daytime hero.
+function intelWeight(room,bot,add) {
+  if(room.players.some(p=>p.heroId==='zhuge'))return;
+  const seen=new Set();
+  for(const s of room.council?.speeches||[]){
+    if(!s.stance||seen.has(s.actor)||s.actor===bot.id||earlierConflict(room,s.actor))continue;
+    const t=room.players.find(p=>p.id===s.target);
+    if(!t?.alive)continue;
+    if(s.source==='sima' && heroOf(room,t).timing!=='night')add(t.id,s.stance>0?32:-9);
+    else if(s.source==='guo')add(t.id,32*s.stance);
+    else if(s.source==='guan' && s.stance<0)add(t.id,-26);
+    else continue;
+    seen.add(s.actor);
+  }
+  // A living non-night hero surviving the usual attacks is only weak circumstantial evidence.
+  for(const p of living(room)){
+    if(room.day>1 && ['guan','sima','cao'].includes(p.heroId))add(p.id,Math.min(21,9*(room.day-1)));
+  }
+}
 function setLineup(room,mode,ids) {
   ensure(room.phase==='lobby' && ['classic','random','custom','draft'].includes(mode),'请在准备时选择有效阵容');
   if(mode==='custom') ensure(Array.isArray(ids) && ids.length===8 && new Set(ids).size===8 && ids.every(id=>heroPool.includes(id)),'请选八位不同的武将');
   // Flag the pattern seen in the fixed-roster replays, while still allowing experimental tables.
   const watch=mode==='custom' && !ids.includes('zhuge') && (ids.includes('liu') || !ids.includes('guo'));
-  room.lineup={mode,ids:mode==='custom'?ids.slice():[],watch,warning:mode==='custom'&&!recommended(ids)};
+  room.lineup={mode,ids:mode==='custom'?ids.slice():[],assessment:mode==='custom'?lineupAdvice(ids):null,watch,warning:mode==='custom'&&!recommended(ids)};
   room.mission='';
   room.history=[];
   for(const p of room.players) if(!p.simulated)p.lobbyReady=false;
@@ -1065,6 +1090,7 @@ function botSuspicion(room, bot) {
     return scores;
   }
 
+  intelWeight(room,bot,add);
   // 盟军视角：仅解析自己的私密情报
   const mem = room.botMemory?.[bot.id] || [];
   for (const note of mem) {
@@ -1331,7 +1357,7 @@ function claimFor(room, bot, note) {
 }
 function smartSpeeches(room) {
   const bots = shuffle(living(room).filter(p => p.simulated));
-  const priority = p => ['sima','zhuge'].includes(p.heroId) ? 1 : 0;
+  const priority = p => room.botMemory?.[p.id]?.some(m=>m.skill==='guo' && m.reportDay===room.day) ? 2 : ['sima','zhuge'].includes(p.heroId) ? 1 : 0;
   bots.sort((a,b) => priority(b) - priority(a));
   const speeches = room.council.speeches = [];
   const title = id => heroTitle(room, id);
@@ -2174,7 +2200,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

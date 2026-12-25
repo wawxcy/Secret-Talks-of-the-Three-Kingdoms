@@ -1,0 +1,78 @@
+{
+  "fixed": [
+    {
+      "mode": "guo+liu+lv+sun+zhang+zhao+zhou+zhuge",
+      "games": 10000,
+      "wins": 4659,
+      "percent": 46.59,
+      "rosters": 1,
+      "replays": 23749
+    },
+    {
+      "mode": "diao+guan+guo+sun+zhang+zhao+zhou+zhuge",
+      "games": 10000,
+      "wins": 4967,
+      "percent": 49.67,
+      "rosters": 1,
+      "replays": 23912
+    },
+    {
+      "mode": "cao+guo+liu+lv+sima+sun+zhao+zhou",
+      "games": 10000,
+      "wins": 4659,
+      "percent": 46.59,
+      "rosters": 1,
+      "replays": 23571
+    },
+    {
+      "mode": "diao+guan+liu+lv+sima+sun+zhang+zhou",
+      "games": 10000,
+      "wins": 4195,
+      "percent": 41.95,
+      "rosters": 1,
+      "replays": 23272
+    },
+    {
+      "mode": "cao+guo+sima+sun+zhang+zhao+zhou+zhuge",
+      "games": 10000,
+      "wins": 5081,
+      "percent": 50.81,
+      "rosters": 1,
+      "replays": 23762
+    }
+  ],
+  "broad": [
+    {
+      "mode": "classic",
+      "games": 12500,
+      "wins": 5662,
+      "percent": 45.3,
+      "rosters": 1,
+      "replays": 29596
+    },
+    {
+      "mode": "random",
+      "games": 12500,
+      "wins": 5889,
+      "percent": 47.11,
+      "rosters": 301,
+      "replays": 29650
+    },
+    {
+      "mode": "draft",
+      "games": 12500,
+      "wins": 5965,
+      "percent": 47.72,
+      "rosters": 495,
+      "replays": 29675
+    },
+    {
+      "mode": "all",
+      "games": 12500,
+      "wins": 5956,
+      "percent": 47.65,
+      "rosters": 495,
+      "replays": 29758
+    }
+  ]
+}

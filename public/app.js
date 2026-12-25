@@ -1978,6 +1978,7 @@ function lineupPanel(){
   return '<section class="panel lineup"><div class="panel-head"><h2>点将台</h2><span class="tag">'+lineupNames[mode]+'</span></div>'+
     (edit?'<div class="button-row">'+options+'</div>':'')+'<p class="tiny muted">'+hint[mode]+(edit?' 更改阵容后需重新准备。':'')+'</p>'+
     (edit?'<div class="button-row"><button class="secondary small" data-action="new-generals">四将同台 · 载入推荐阵容</button><button class="secondary small" data-action="guard-generals">守义援军 · 载入推荐阵容</button></div>':'')+
+    (state.lineup.assessment?'<p class="notice">查验 '+state.lineup.assessment.info+' · 保护 '+state.lineup.assessment.guard+' · 控票 '+state.lineup.assessment.control+'　'+esc(state.lineup.assessment.advice)+'</p>':'')+
     (state.lineup.watch?'<p class="notice">这类组合在模拟中盟军较难取胜。建议换入诸葛亮补充查验，或用「守义援军」练习防守。</p>':
     (warning?'<p class="notice">此阵容查验偏少或守护、改票集中。可换入诸葛亮或郭嘉，也能直接开实验局。</p>':''))+picker+'</section>';
 }
