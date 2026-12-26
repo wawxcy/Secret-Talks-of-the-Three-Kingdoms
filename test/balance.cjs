@@ -96,7 +96,7 @@ function play(index) {
   send('ready',{ready:true});
   if(room.phase==='draft')send('pickHero',{hero:view().draft.choices[0]});
   send('readCard');
-  let steps = 0;
+  let steps = 0,isolated=false;
   while (room.phase !== 'ended') {
     assert.ok(++steps < 110, 'stalled game ' + index);
     const v = view();
@@ -123,6 +123,28 @@ function play(index) {
       const targets = me.heroId === 'guan' ? [me.id] : ranked.slice(0,skill.type === 'twoOthers' ? 2 : 1);
       send('night',{useSkill,targets});
     } else if (v.phase === 'discussion') {
+      if(!isolated&&process.argv.includes('isolate')){
+        const saved=[seed,serial];
+        const observer=room.players.find(p=>p.simulated&&p.alive&&p.faction==='ally');
+        const inspect=alter=>{
+          const copy=structuredClone(room),bot=copy.players.find(p=>p.id===observer.id);
+          copy.phase='voting';
+          if(alter){
+            const others=copy.players.filter(p=>p.alive&&p!==bot);
+            const a=others.find(p=>p.faction==='ally'),b=others.find(p=>p.faction==='spy');
+            a.faction='spy';b.faction='ally';
+            for(const p of others){
+              copy.botMemory[p.id]=[{skill:'guo',target:bot.id,spy:true}];
+              copy.council.votes[p.id]=bot.id;
+            }
+          }
+          [seed,serial]=saved;
+          const pick=game.smartVote(copy,bot,copy.council.duel||copy.players.filter(p=>p.alive).map(p=>p.id));
+          return [pick,copy.council.review.at(-1)];
+        };
+        assert.deepEqual(inspect(true),inspect(false));[seed,serial]=saved;
+        isolated=true;stats.isolated=(stats.isolated||0)+1;
+      }
       if (alive) {
         if(!me.skillUsed && me.heroId==='zhou'){send('skill',{targets:ranked.slice(0,2)});continue;}
         if (!me.skillUsed && me.heroId === 'lv' && (v.day > 1 || mission === 'duel'||mission==='hulao')) send('skill',{targets:[target]});

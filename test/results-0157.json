@@ -1,0 +1,88 @@
+[
+  {
+    "label": "genius",
+    "mode": "all",
+    "games": 100000,
+    "wins": 51229,
+    "replays": 242212,
+    "isolated": 100000,
+    "events": {},
+    "rosters": 495,
+    "percent": 51.23
+  },
+  {
+    "label": "weather",
+    "mode": "all",
+    "games": 100000,
+    "wins": 48319,
+    "replays": 236936,
+    "isolated": 0,
+    "events": {
+      "fog": 26423,
+      "urgent": 26439,
+      "discipline": 26232,
+      "league": 26661,
+      "rumor": 14184,
+      "candle": 26577,
+      "drums": 26612,
+      "fast": 26511
+    },
+    "rosters": 495,
+    "percent": 48.32
+  },
+  {
+    "label": "observe",
+    "mode": "diao+guan+liu+lv+sima+sun+zhang+zhou",
+    "games": 50000,
+    "wins": 24691,
+    "replays": 120586,
+    "isolated": 0,
+    "events": {},
+    "rosters": 1,
+    "percent": 49.38
+  },
+  {
+    "label": "classic",
+    "mode": "classic",
+    "games": 375000,
+    "wins": 177603,
+    "replays": 887838,
+    "isolated": 0,
+    "events": {},
+    "rosters": 1,
+    "percent": 47.36
+  },
+  {
+    "label": "random",
+    "mode": "random",
+    "games": 375000,
+    "wins": 182734,
+    "replays": 886286,
+    "isolated": 0,
+    "events": {},
+    "rosters": 301,
+    "percent": 48.73
+  },
+  {
+    "label": "draft",
+    "mode": "draft",
+    "games": 375000,
+    "wins": 181656,
+    "replays": 888858,
+    "isolated": 0,
+    "events": {},
+    "rosters": 495,
+    "percent": 48.44
+  },
+  {
+    "label": "all",
+    "mode": "all",
+    "games": 375000,
+    "wins": 181760,
+    "replays": 887901,
+    "isolated": 0,
+    "events": {},
+    "rosters": 495,
+    "percent": 48.47
+  }
+]
