@@ -758,6 +758,7 @@ function renderSolo() {
           ${roomClient.marchInfo?.()?'<button class="resume-solo" data-action="march-load">逐鹿中原 · 继续征战</button>':''}
           ${seats.length ? '<button class="resume-solo" data-action="resume" data-index="0">继续上局</button>' : ''}
           <button class="gold-action" data-action="create-practice">亲自入席 ${arrow}</button>
+          <button class="practice-action" data-action="chronicle">天下大势 <span>三章九关</span></button>
           <button class="practice-action" data-action="create-duel">进入军议 <span>吕布搦战</span></button>
           <button class="start-over" data-action="create-demo">从发牌开始完整一局 · 人工主持</button>
         </div>
@@ -1649,7 +1650,7 @@ function medalPanel(){
     Object.entries(medals).map(([key,[name,rule]])=>'<div><b class="'+(claimed.has(key)?'gold':'muted')+'">'+(claimed.has(key)?'已达成':'未达成')+' · '+name+'</b><small>'+rule+'</small></div>').join('')+'</details>';
 }
 function logCareer(prev, next) {
-  if(next.branching||next.expedition)return;
+  if(next.branching||next.expedition||next.story)return;
   if (next.isHost || !next.you || !next.dealId || next.phase === 'lobby') return;
   const finished = next.phase === 'ended';
   if (!finished && prev?.dealId === next.dealId && prev.phase !== 'ended') return;
@@ -2378,7 +2379,7 @@ function renderGame() {
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
     <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
-    ${result}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
+    ${result}${storyPanel()}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
@@ -2581,6 +2582,13 @@ document.addEventListener('click', async event => {
     entryTab = type.slice(4);
     if (entryTab !== 'join') history.replaceState({}, '', '/');
     return renderLanding();
+  }
+  if(type==='chronicle'){if(state)leave();return showStory()}
+  if(type==='chronicle-back')return renderLanding();
+  if(type==='chronicle-play'){
+    const n=Number(b.dataset.n),saved=roomClient.storyInfo();
+    if(n>=0&&saved.current!=null&&!await confirmBox('重新开战','会覆盖未完的剧情对局，已解锁的关卡和称号保留。'))return;
+    return enterRoom(()=>roomClient.storyStart(n,b.dataset.route));
   }
   if(type==='march-load'){
     if(await confirmBox('继续征战','将载入本机最近的征战进度，替换当前标签页的练习。'))return enterRoom(()=>roomClient.resumeMarch());
@@ -3135,4 +3143,24 @@ function pinBallot(p,a,f){
  const ids=state.council.duel||alive().map(x=>x.id);
  if(p.voted)return '<div class="notice">定军 · 首投已锁定，搦战令目标失效时可重选。</div>';
  return '<div class="notice">黄忠定军 · 请提前锁定首投，提交后不能修改。<select data-field="voteTarget">'+optionList(ids,f.voteTarget,'弃票')+'</select><button data-action="submit-vote">锁定首投</button></div>';
+}
+
+function showStory(){
+ const {clear,tasks,current}=roomClient.storyInfo(),chapters=roomClient.chapters;
+ root.innerHTML='<main class="chronicle"><button data-action="chronicle-back">‹ 返回军帐</button><h1>天下大势</h1><p>完成任务或赢得对局即可前进。九枚印记集齐，方见另一段结局。剧情对局独立存档。</p>'+
+ (current!=null?'<button class="primary" data-action="chronicle-play" data-n="-1">继续 · '+esc(chapters[current][0])+'</button>':'')+
+ (tasks.length===9?'<div class="notice">隐藏结局 · 青史留名<br>你将九卷密议藏入竹简，留下每个人的证词。史官终于读懂了那九场胜负背后的选择。获得称号「执简人」。</div>':'')+
+ ['黄巾之后','赤壁风云','魏廷暗潮'].map((name,c)=>'<h2>第'+(c+1)+'章 · '+name+'</h2><p>'+['群雄未起，先有桃园的一盏酒。','江风乍起，谁能说动东吴？','刀兵暂歇，真正的较量移到了帷幕之后。'][c]+'</p><div class="story-grid">'+chapters.slice(3*c,3*c+3).map(([title,id,who,line,goal],k)=>{
+ const n=3*c+k,open=!n||clear.includes(n-1),hero=galleryHeroes.find(h=>h.id===id);
+ return '<article><div class="story-art" style="background-image:linear-gradient(90deg,#14100fee,transparent 93%),var(--'+id+'-art)"><small>'+hero.name+' · '+(tasks.includes(n)?'已获印记':clear.includes(n)?'已通关':open?'可出征':'未解锁')+'</small><h3>'+title+'</h3></div><p>'+who+'「'+line+'」</p><p>任务 · '+goal+'</p>'+
+ (open?n?'<small>承接上关，选择本局援助</small><div><button data-action="chronicle-play" data-n="'+n+'" data-route="clue">密报 · 知一盟军</button> <button data-action="chronicle-play" data-n="'+n+'" data-route="voice">辩才 · 每日多言一次</button></div>':'<button data-action="chronicle-play" data-n="0">桃园起誓</button>':'<small>先通过上一关</small>')+'</article>'
+ }).join('')+'</div>').join('')+'</main>';
+ window.scrollTo(0,0);
+}
+function storyPanel(){
+ const v=state.story;if(!v||!roomClient.chapters)return '';
+ const [title,,who,line,goal,end]=roomClient.chapters[v.i];
+ return '<section class="notice"><b>天下大势 · '+title+'</b>　'+goal+
+ (state.phase==='reading'?'<p>'+who+'「'+line+'」</p>':'')+
+ (state.phase==='ended'?'<p>'+(state.branching?'推演结局不计入存档。':v.task?'印记已得 · '+end:v.won?'胜局通关。重演可补取印记。':'此战失利，暂且回营重整。')+'</p><button data-action="chronicle">查看章节与后续</button>':'')+'</section>';
 }

@@ -84,3 +84,22 @@ for(const h of g.ALL_HEROES)test(h.name+' 对质只引用已公开事实',()=>{
  const res=g.reaction(r,b,{...turn,position:'proof'});
  assert(['慌乱','愤怒'].includes(res.mood));assert.equal(res.evidence,'');
 });
+
+for(const [i,row] of g.chronicles.entries())test('天下大势 · '+row[0],()=>{
+ const r=g.beginStory(i,'clue'),p=r.players[0];
+ assert.equal(p.heroId,row[1]);assert.equal(p.faction,i===7?'spy':'ally');
+ assert(p.messages.some(x=>x.text.includes('前关密报')));
+ assert.deepEqual(g.storyView(r),{i,gift:'clue'});
+ require('./conquest.cjs')(r);assert.equal(g.storyView(r).won,p.faction===r.winner);
+});
+test('三英战吕布首夜与叫阵',()=>{
+ const r=g.beginStory(2),p=r.players[0],act=(type,d)=>g.action(r,{player:p},{type,...d});
+ act('readCard');act('night',{useSkill:true,targets:[r.players.find(p=>p.heroId==='liu').id]});
+ r.phaseStartedAt=1;g.tick(r);assert(r.nightHistory[0].saved);assert(r.council.duel.includes(p.id));
+});
+test('桃园结义 · 关张赴约',()=>{
+ const r=g.beginStory(0),p=r.players[0],act=(type,d)=>g.action(r,{player:p},{type,...d});
+ act('readCard');act('night',{useSkill:false});r.phaseStartedAt=1;g.tick(r);
+ act('propose',{kind:'ally',peer:r.players.find(p=>p.heroId==='guan').id,target:r.players.find(p=>p.heroId==='zhang').id});
+ assert(r.story.pact);
+});

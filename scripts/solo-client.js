@@ -5,6 +5,18 @@ const roomClient = (() => {
   const key = `miyi.solo.${VERSION}:${location.pathname}`;
   let room = null, active = false;
   const marchKey=key+'.conquest';
+  const storyKey='miyi.chronicle.v1';
+  function book(){
+    try{const x=JSON.parse(localStorage.getItem(storyKey));if(x&&Array.isArray(x.clear)&&Array.isArray(x.tasks)&&Array.isArray(x.gifts))return x}catch{}
+    return {clear:[],tasks:[],gifts:[]};
+  }
+  function storySave(){
+    if(!room.story||original)return;
+    const x=book(),v=game.storyView(room);x.room=room;
+    if(v.cleared&&!x.clear.includes(v.i))x.clear.push(v.i);
+    if(v.task&&!x.tasks.includes(v.i))x.tasks.push(v.i);
+    try{localStorage.setItem(storyKey,JSON.stringify(x))}catch{throw new game.GameError('剧情存档空间不足，请释放本机存储空间')}
+  }
   let frames=[],original=null;
   function campaignSave(){
     try{return JSON.parse(localStorage.getItem(marchKey))}catch{return null}
@@ -55,12 +67,12 @@ const roomClient = (() => {
     const who = authorize(value);
     if (room.auto && game.tick(room)) commit(room);
     const view = game.serialize(room, who);
-    return structuredClone({...view,...timeline(), remote: false});
+    return structuredClone({...view,...timeline(),story:game.storyView(room), remote: false});
   }
   function commit(next) {
     next.version++;
     next.updatedAt = Date.now();
-    room = next;keepMarch();
+    room = next;keepMarch();storySave();
     if(next.phase==='lobby'||next.phase==='reading')frames=[];
     if(next.practice&&!original&&decision[next.phase]&&frames.at(-1)?.stepId!==next.stepId){
       const f=structuredClone(next);
@@ -98,6 +110,21 @@ const roomClient = (() => {
 
   return {
     solo: true,
+    chapters:game.chronicles.map(r=>r.slice(0,6)),
+    storyInfo(){
+      const {clear,tasks,gifts,room:r}=book();
+      return {clear,tasks,gifts,current:r?.story&&r.phase!=='ended'?r.story.i:null};
+    },
+    storyStart(i,route){
+      const x=book();
+      if(i===-1&&x.room?.story&&soloTable(x.room)){
+        const r=x.room;r.phaseStartedAt=Date.now();r.timerPausedMs=0;if(r.timerPausedAt)r.timerPausedAt=Date.now();
+        return begin(r);
+      }
+      if(!Number.isInteger(i)||i<0||i>=9||i&&!x.clear.includes(i-1))throw demoOnly();
+      if(i&&['clue','voice'].includes(route)){x.gifts[i]=route;localStorage.setItem(storyKey,JSON.stringify(x))}
+      const seat=begin(game.beginStory(i,x.gifts[i]));storySave();return seat;
+    },
     marchInfo(){
       const x=campaignSave();return x?.room?.expedition?{stage:x.room.expedition.stage,best:x.best}:null;
     },
@@ -150,7 +177,7 @@ const roomClient = (() => {
       if (!soloTable(next)) throw demoOnly();
       if (!result.skip) commit(next);
       if (result.late) throw new game.GameError('倒计时已结束，请核对当前阶段再操作', 409);
-      return structuredClone({...game.serialize(room, authorize(value)),...timeline(), remote: false});
+      return structuredClone({...game.serialize(room, authorize(value)),...timeline(),story:game.storyView(room), remote: false});
     }
   };
 })();

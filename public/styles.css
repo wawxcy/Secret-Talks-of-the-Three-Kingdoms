@@ -1152,3 +1152,14 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
  .theme-huang .skill-art:after,.theme-xiang .skill-art:after{content:"";position:absolute;top:70%;width:92%;height:3px;background:linear-gradient(90deg,transparent,var(--hue));box-shadow:0 1px 14px var(--hue);animation:arrow-pass .54s .23s ease-in both}
  @keyframes arrow-pass{from{transform:translateX(-120%) rotate(-12deg)}to{transform:translateX(130%) rotate(-12deg)}}
 }
+
+.chronicle{max-width:1120px;margin:auto;padding:26px 16px 96px;color:#eddec4}
+.chronicle h1,.chronicle h2,.chronicle h3{color:#ffe0a2;font-family:serif}
+.chronicle h2{margin-top:38px;font-size:23px}
+.story-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(296px,100%),1fr));gap:16px}
+.story-grid article{padding:16px;border:1px solid #bfa06962;background:linear-gradient(155deg,#2e251e,#121617);display:flex;flex-direction:column;gap:10px}
+.story-grid p{margin:0;line-height:1.65}.story-grid small{color:#eac388}
+.story-art{margin:-16px -16px 4px;padding:64px 16px 14px;background-position:center 24%;background-size:cover}
+.story-art h3{font-size:26px;margin:6px 0;text-shadow:0 2px 5px black}
+.story-grid article>div:last-child{margin-top:auto;display:flex;flex-wrap:wrap;gap:5px}
+.story-grid button{font-size:13px;padding:8px}
