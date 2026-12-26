@@ -887,10 +887,10 @@ function trainingPanel() {
       <div class="missions">${cards.map(c => `<button data-action="mission" data-id="${c.id}" aria-pressed="${mission === c.id}">
         ${c.hero ? `<i class="speech-avatar hero-${c.hero}"></i>` : '<i class="lot">令</i>'}
         <b>${c.name}</b><small>${cleared.has(c.id) ? '已通关' : c.hero ? getHero(c.hero).name : '随机'}</small></button>`).join('')}</div>
-      <h3 class="campaign-head">三国战役 <small>每关三颗星 · 主目标达成后计算加星</small></h3>
+      ${todayPanel(settings)}<h3 class="campaign-head">三国战役 <small>每关三颗星 · 主目标达成后计算加星</small></h3>
       <div class="missions chapters">${challenges.filter(c=>c.roster).map(c=>{
        const best=Math.max(0,...careerRows().filter(r=>r.mission===c.id&&r.difficulty===difficulty).map(r=>r.stars||0));
-       return '<button data-action="mission" data-id="'+c.id+'" aria-pressed="'+(mission===c.id)+'"><i class="speech-avatar hero-'+c.hero+'"></i><b>'+c.name+'</b><small>'+getHero(c.hero).name+'　'+'★'.repeat(best)+'☆'.repeat(3-best)+'</small></button>';
+       return '<button data-action="mission" data-id="'+c.id+'" aria-pressed="'+(mission===c.id)+'"><i class="speech-avatar hero-'+c.hero+'"></i><b>'+c.name+'</b><small>'+getHero(c.hero).name+' · '+(c.side==='spy'?'内应':'盟军')+' '+'★'.repeat(best)+'☆'.repeat(3-best)+'</small></button>';
       }).join('')}</div>
       ${active?.story?'<div class="war-story"><p>'+active.story+'</p><small>加星 · '+active.bonus.join('　/　')+'</small></div>':''}
       <p class="goal">${esc(active?.goal || cards[0].goal)}</p>
@@ -1636,7 +1636,7 @@ function logCareer(prev, next) {
     const {title, hit} = evaluateSeat(next, player);
     const hero = next.heroes.find(h => h.id === player.heroId);
     remaining.unshift({key, step: next.stepId, mode: next.practice ? 'practice' : 'table',
-      used:!!player.skillUsed,at:Date.now(),badges:earnedMedals(next,player), hero: hero.name, faction: player.faction, won: next.winner === player.faction,
+      daily:next.training?.daily?.day,used:!!player.skillUsed,at:Date.now(),badges:earnedMedals(next,player), hero: hero.name, faction: player.faction, won: next.winner === player.faction,
       date: new Date().toLocaleDateString('zh-CN'), title, hit,
       difficulty:next.training?.difficulty, mission:next.training?.mission, passed:next.training?.passed,
       stars:next.training?.campaign?.stars,missionName:next.training?.challenges.find(c => c.id === next.training.mission)?.name});
@@ -1653,8 +1653,8 @@ function logCareer(prev, next) {
 }
 
 function compactRow(r){
- const {key,hero,won,used,faction,at,badges}=r;
- return {key,hero,won,used,faction,at,badges};
+ const {key,hero,won,used,faction,at,badges,daily,stars}=r;
+ return {key,hero,won,used,faction,at,badges,daily,stars};
 }
 const ranks=['初出茅庐','略有小成','登堂入室','炉火纯青','出神入化'],threshold=[0,25,80,180,360];
 function mastery(name,rows=careerRows().concat(readArchive().history||[])){
@@ -1708,7 +1708,7 @@ function mergeProfile(raw){
   if(!r||typeof r.key!=='string'||!r.key||r.key.length>160||!heroes.includes(r.hero)||!['ally','spy'].includes(r.faction)||typeof r.won!=='boolean')throw Error('战绩条目无效');
   if(byId.has(r.key))continue;
   const row={key:r.key,hero:r.hero,won:r.won,faction:r.faction,mode:r.mode==='practice'?'practice':'table',at:Number.isSafeInteger(r.at)?r.at:0,
-    used:r.used===true,passed:r.passed===true,hit:typeof r.hit==='boolean'?r.hit:null,stars:[1,2,3].includes(r.stars)?r.stars:0,badges:known(r.badges||[])};
+    daily:Number.isSafeInteger(r.daily)?r.daily:undefined,used:r.used===true,passed:r.passed===true,hit:typeof r.hit==='boolean'?r.hit:null,stars:[1,2,3].includes(r.stars)?r.stars:0,badges:known(r.badges||[])};
   for(const k of ['title','date','step','mission','difficulty','missionName'])row[k]=toText(r[k]);
   byId.set(row.key,row);
  }
@@ -2574,6 +2574,7 @@ document.addEventListener('click', async event => {
   switch (type) {
     case 'depart':return ask('确认离席','原凭证将失效，可凭令重新入席。',{type});
     case 'handover':return ask('移交房主','继续以普通玩家身份对局。',{type,id:b.dataset.id});
+    case 'daily':return send({type});
     case 'level':
     case 'mission':
       return send({type:'practiceSettings', difficulty:type === 'level' ? b.dataset.id : state.training.difficulty,
@@ -2954,4 +2955,14 @@ function weatherCard(){
   return '<section class="omen"><small>第 '+e.day+' 日 · 风云令</small><h3>'+title+'</h3>'+rule+
     (e.quote?'<p>第 '+e.quote.day+' 日 · '+esc(heroName(e.quote.actor))+'「'+esc(e.quote.text)+'」</p>':'')+(audit?'<p>'+audit+'</p>':'')+'</section>';
  }).join('');
+}
+
+function todayPanel(settings){
+ const t=settings.today;if(!t)return '';
+ const c=settings.challenges.find(x=>x.id===t.mission),active=settings.daily?.day===t.day;
+ const runs=careerRows().concat(readArchive().history||[]).filter(r=>Number.isInteger(r.daily));
+ const done=new Set(runs.map(r=>r.daily));
+ let streak=0;for(let d=done.has(t.day)?t.day:t.day-1;done.has(d);d--)streak++;
+ const best=Math.max(0,...runs.filter(r=>r.daily===t.day).map(r=>r.stars||0));
+ return '<div class="daily"><small>每日演武 · '+new Date(t.day*86400000).toISOString().slice(0,10)+' · 北京时间零点更新</small><h3>'+c.name+' · '+getHero(c.hero).name+' · '+(c.side==='spy'?'内应':'盟军')+'</h3><p>'+c.goal+'</p><p>'+settings.levels.find(l=>l.id===t.difficulty).name+' · 最佳 '+best+' 星 · 连续参与 '+streak+' 天</p><button class="secondary" data-action="daily" aria-pressed="'+active+'">'+(active?'今日演武已选定':'选择今日演武')+'</button></div>';
 }

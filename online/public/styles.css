@@ -1017,3 +1017,5 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .scheme{margin-top:12px;padding:14px;color:#f1cbad;background:linear-gradient(125deg,#481917,#1d1212);border:1px solid #a44c39;border-radius:8px}.scheme select{width:100%;min-width:0;font-size:13px}.scheme small{display:block;margin-top:8px;line-height:1.6}
 
 .weather-setup{padding:16px}.omen-pool summary{cursor:pointer;margin:10px 0;color:#e5bc7e}.omen-pool label{display:block;padding:8px}.omen-pool small{display:block;color:#aca794;margin-left:24px}.omen{background:linear-gradient(99deg,#b08a52,#f2dcb2 22%,#ead2a6 78%,#bc995f);border-block:4px double #673e1c;color:#382012;box-shadow:0 6px 18px #09080770;padding:12px 24px;line-height:1.6;overflow-wrap:anywhere}.omen h3{color:#7b2419;font:700 22px var(--serif);margin:4px 0}
+
+.daily{padding:16px;margin:15px 0;border:1px solid #957245;border-left:4px solid #b5814b;background:linear-gradient(120deg,#43251e,#1d201f)}.daily h3{color:#f6d092;margin:8px 0}.daily p{margin:6px 0;font-size:13px}.daily [aria-pressed=true]{color:#ffe0a3;border-color:#ca9f57}

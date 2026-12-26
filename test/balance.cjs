@@ -156,7 +156,7 @@ function play(index) {
       send('skill',{targets:ranked.slice(0,2)});
       continue;
     } else if (v.phase === 'rescue' && alive && me.heroId === 'liu') {
-      if (me.wolfTeam.includes(v.lastVote.candidate)) send('skill');
+      if (mission==='edict'||me.wolfTeam.includes(v.lastVote.candidate)) send('skill');
       else send('skipSkill');
       continue;
     }

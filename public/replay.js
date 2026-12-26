@@ -267,6 +267,10 @@ const LEVELS = {
   hard: {name:'运筹帷幄', bluff:78, hint:'内应更善伪装，众将会抓住失信记录，集中投向高嫌疑席。'}
 };
 const CAMPAIGNS={
+ edict:{hero:'liu',name:'衣带密诏',roster:'liu cao zhuge zhang guan sun sima lv',story:'夜半，密诏从衣带中拆出。刘备须从众议声中救下真正的盟友。',goal:'首夜免袭。发动共患难替一名盟军出局。',bonus:['被救者存活至终局','盟军获胜']},
+ chain:{hero:'diao',side:'spy',name:'连环计',roster:'diao lv zhou sun cao guan guo zhao',story:'红烛将尽，营中争端已起。貂蝉潜入军帐，借同票之势扰乱放逐。',goal:'以内应身份发动离间并命中同票。',bonus:['当日放逐盟军','内应获胜']},
+ lettertrap:{hero:'zhou',side:'spy',name:'蒋干盗书',roster:'zhou cao guan diao zhuge guo zhao sun',story:'案上一封疑书，引得诸将互相猜忌。周瑜暗中试探，再将众议引向盟军。',goal:'以内应身份收齐反间回答，当日发言并促成一名盟军出局。',bonus:['反间答案不同','内应获胜']},
+ gaoping:{hero:'sima',side:'spy',name:'高平陵之变',roster:'sima cao liu zhang lv diao guan zhuge',story:'城门紧闭，群臣不知军令出自谁手。司马懿须隐藏意图，待时而动。',goal:'以司马懿的内应阵营取胜。',bonus:['前两日首投均未并列或独占最高票','两名内应都活到终局']},
  hulao:{hero:'lv',name:'虎牢关之战',roster:'lv liu zhang guan cao diao sima zhao',story:'关前战鼓催阵。先锋吕布须当众点将，逼内应应战。',goal:'首夜免袭。搦战并活过那轮放逐。',bonus:['对手是内应且被放逐','盟军获胜']},
  guandu:{hero:'cao',name:'官渡疑云',roster:'cao guo sima zhang guan liu sun zhao',story:'乌巢粮道泄密，军报只够撑过两日。曹操须在第二日落幕前锁定内应。',goal:'首夜免袭。前两日内亲自投中并放逐一名内应。',bonus:['用挟令的双票命中当日被放逐的内应','盟军获胜']},
  chibi:{hero:'zhou',name:'赤壁暗谋',roster:'zhou sun cao guo diao zhuge zhao guan',story:'连营灯火忽明忽暗。周瑜设下反间计，须辨出谁在借风点火。',goal:'首夜免袭。收齐反间密选，当天发言并投中一名内应。',bonus:['两人密选不同','盟军获胜']},
@@ -295,7 +299,7 @@ function setupMission(room) {
   if(mission.replace)room.players.find(p=>p.heroId===mission.replace).heroId=mission.hero;
   const hero = room.players.find(p => p.heroId === mission.hero);
   [owner.heroId,hero.heroId] = [hero.heroId,owner.heroId];
-  const faction = room.mission === 'lone' ? 'spy' : 'ally';
+  const faction = room.mission === 'lone' || mission.side==='spy' ? 'spy' : 'ally';
   if (owner.faction !== faction) {
     const substitute = shuffle(room.players.filter(p => p.faction === faction))[0];
     [owner.faction,substitute.faction] = [substitute.faction,owner.faction];
@@ -324,7 +328,14 @@ function campaignScore(room){
  const duel=votes.find(v=>v.duel?.[0]===me);
  const poll=room.extraEvents?.find(e=>e.kind==='zhou'&&e.actor===me&&e.same!==null);
  const lines=room.councilHistory.find(c=>c.day===poll?.day)?.lines||(room.day===poll?.day?room.council?.speeches:[])||[];
+ const rescue=votes.find(v=>v.executed===me&&v.saved&&!spy(v.saved));
+ const discord=votes.find(v=>v.diaochan?.hit);
+ const trap=votes.find(v=>v.day===poll?.day);
  const conditions={
+   edict:[!!rescue,!!rescue&&getPlayer(room,rescue.saved).alive,won],
+   chain:[!!discord,!!discord?.executed&&!spy(discord.executed),!won],
+   lettertrap:[!!trap?.executed&&!spy(trap.executed)&&lines.some(s=>s.actor===me&&s.intent||s.askedBy===me),poll?.same===false,!won],
+   gaoping:[!won,!votes.slice(0,2).some(v=>v.counts[me]>0&&v.counts[me]===Math.max(...Object.values(v.counts))),living(room).filter(p=>p.faction==='spy').length===2],
    hulao:[!!duel&&duel.executed!==me,!!duel&&duel.executed===duel.duel[1]&&spy(duel.executed),won],
    guandu:[votes.some(v=>v.day<=2&&(v.revote||v).ballots.some(b=>hit(b)&&b.finalTarget===v.executed)),
    votes.some(v=>v.ballots.some(b=>hit(b)&&b.weight===2&&b.finalTarget===v.executed)),won],
@@ -355,9 +366,14 @@ function missionResult(room) {
     default: return null;
   }
 }
+function dailyChallenge(now=Date.now()){
+ const day=Math.floor((now+28800000)/86400000);
+ const list=Object.keys(CAMPAIGNS);
+ return {day,mission:list[day%list.length],difficulty:['normal','hard','easy','genius'][(day+Math.floor(day/8))%4]};
+}
 function practiceSettings(room) {
   if (!room.practice) return null;
-  return {difficulty:room.difficulty || 'normal', mission:room.mission || '', passed:missionResult(room), campaign:campaignScore(room),
+  return {today:dailyChallenge(),daily:room.daily||null,difficulty:room.difficulty || 'normal', mission:room.mission || '', passed:missionResult(room), campaign:campaignScore(room),
     levels:Object.entries(LEVELS).map(([id,{name,hint}]) => ({id,name,hint})),
     challenges:Object.entries(MISSIONS).map(([id,m]) => ({id,...m}))};
 }
@@ -409,7 +425,7 @@ function setLineup(room,mode,ids) {
   // Flag the pattern seen in the fixed-roster replays, while still allowing experimental tables.
   const watch=mode==='custom' && !ids.includes('zhuge') && (ids.includes('liu') || !ids.includes('guo'));
   room.lineup={mode,ids:mode==='custom'?ids.slice():[],assessment:mode==='custom'?lineupAdvice(ids):null,watch,warning:mode==='custom'&&!recommended(ids)};
-  room.mission='';
+  room.mission='';room.daily=null;
   room.history=[];
   for(const p of room.players) if(!p.simulated)p.lobbyReady=false;
 }
@@ -433,6 +449,7 @@ function start(room) {
   ensure(room.phase === 'lobby', '当前不是准备阶段');
   ensure(room.players.length === 8, '需要八名玩家全部入席');
   ensure(room.players.every(readyAtTable), '请等所有玩家准备好再发放身份');
+  if(room.daily)ensure(room.daily.day===dailyChallenge().day,'已跨日，请重新点选今日演武或普通战役');
   checkpoint(room);
   clearRound(room);
   const {mode,ids}=room.lineup || {};
@@ -2560,13 +2577,20 @@ function performAction(room, auth, data) {
       if (data.playerId !== null) ensure(getPlayer(room, data.playerId).alive, '请点选存活武将');
       room.council.floor = data.playerId;
       break;
+    case 'daily':{
+      requireOwner();
+      ensure(room.practice&&room.phase==='lobby','每日挑战仅限单人准备阶段');
+      const daily=dailyChallenge();
+      room.mission=daily.mission;room.daily=daily;room.lineup=null;
+      room.difficulty=daily.difficulty;room.smartBots=true;return;
+    }
     case 'practiceSettings':
       requireOwner();
       ensure(room.practice && room.phase === 'lobby', '仅在单人练习准备时设置难度与挑战');
       ensure(typeof data.difficulty === 'string' && Object.hasOwn(LEVELS, data.difficulty), '无效难度');
       ensure(typeof data.mission === 'string' && (!data.mission || Object.hasOwn(MISSIONS, data.mission)), '无效挑战');
       room.difficulty = data.difficulty;
-      room.mission = data.mission;
+      room.daily=null;room.mission = data.mission;
       if(data.mission)room.lineup=null;
       room.smartBots = true;
       break;
@@ -2575,7 +2599,7 @@ function performAction(room, auth, data) {
       ensure(room.phase === 'lobby' && typeof data.smartBots === 'boolean', '仅可在准备阶段切换演示席策略');
       room.smartBots = data.smartBots;
       if (!room.smartBots && room.practice) {
-        room.mission = '';
+        room.mission = '';room.daily=null;
         room.difficulty = 'normal';
       }
       break;

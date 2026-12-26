@@ -115,3 +115,27 @@ test('战鼓同票第二轮自辩后正常进入加投',()=>{
  const {r,p}=day();r.auto=false;r.phase='defense';r.weather={key:'drums'};r.council.tied=[p[1].id,p[2].id];r.council.speaker=p[1].id;
  for(let i=0;i<4;i++){assert.equal(r.phase,'defense');g.action(r,{host:true},{type:'next'})}assert.equal(r.phase,'revote');
 });
+
+for(const [id,hero,side] of [['edict','liu','ally'],['chain','diao','spy'],['lettertrap','zhou','spy'],['gaoping','sima','spy']])test('剧情发牌与身份保密 · '+id,()=>{
+ const r=g.createAutoRoom('甲',true,true),player=r.players[0],auth={player};
+ g.action(r,auth,{type:'practiceSettings',mission:id,difficulty:'normal'});g.action(r,auth,{type:'ready',ready:true});
+ assert.equal(player.heroId,hero);assert.equal(player.faction,side);assert.equal(new Set(r.players.map(p=>p.heroId)).size,8);
+ assert.equal(r.players.filter(p=>p.faction==='spy').length,2);assert(g.serialize(r,auth).players.every(p=>p.faction===null));
+});
+test('北京时间跨日轮换，八天覆盖八场',()=>{
+ const t=Date.UTC(2026,11,1,16);assert.notDeepEqual(g.dailyChallenge(t-1),g.dailyChallenge(t));
+ assert.deepEqual(g.dailyChallenge(t),g.dailyChallenge(t+86000000));
+ assert.equal(new Set(Array.from({length:8},(_,i)=>g.dailyChallenge(t+i*86400000).mission)).size,8);
+});
+test('每日设置可重复进入，切回练习解除日期绑定',()=>{
+ const r=g.createAutoRoom('甲',true,true),auth={player:r.players[0]};
+ g.action(r,auth,{type:'daily'});assert.deepEqual(r.daily,g.dailyChallenge());assert.equal(r.mission,r.daily.mission);
+ g.action(r,auth,{type:'practiceSettings',mission:'',difficulty:'normal'});assert.equal(r.daily,null);
+});
+test('多人桌禁止进入单人挑战',()=>{
+ const r=g.createAutoRoom('甲');assert.throws(()=>g.action(r,{player:r.players[0]},{type:'daily'}));
+});
+test('日期变更后不得沿用旧的今日成绩标记',()=>{
+ const r=g.createAutoRoom('甲',true,true);g.action(r,{player:r.players[0]},{type:'daily'});r.daily.day--;
+ assert.throws(()=>g.action(r,{player:r.players[0]},{type:'ready',ready:true}),/跨日/);
+});
