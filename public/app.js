@@ -754,13 +754,17 @@ function renderSolo() {
         <h1 class="cover-title">三国密议<span class="small-seal">八席</span></h1>
         <div class="cover-pair">六名盟军 <span>与</span> 两名内应</div>
         <p>夜听风声，昼辨人心。<br>问清他的立场，再投出你的放逐票。</p>
-        <div class="cover-actions">
+        <div class="cover-actions command-hall">
           ${roomClient.marchInfo?.()?'<button class="resume-solo" data-action="march-load">逐鹿中原 · 继续征战</button>':''}
           ${seats.length ? '<button class="resume-solo" data-action="resume" data-index="0">继续上局</button>' : ''}
-          <button class="gold-action" data-action="create-practice">亲自入席 ${arrow}</button>
-          <button class="practice-action" data-action="chronicle">天下大势 <span>三章九关</span></button>
-          <button class="practice-action" data-action="create-duel">进入军议 <span>吕布搦战</span></button>
-          <button class="start-over" data-action="create-demo">从发牌开始完整一局 · 人工主持</button>
+          <button class="gold-action" data-action="direct-play">快速开局 ${arrow}</button>
+          <div class="camp-paths">
+          <button data-action="create-practice">自由练习<small>点将与难度</small></button>
+          <button data-action="chronicle">天下大势<small>三章九关</small></button>
+          <button data-action="direct-march">逐鹿中原<small>五关征战</small></button>
+          <button data-action="direct-daily">每日演武<small>今日挑战</small></button>
+          </div>
+          <div class="camp-small"><button data-action="friends-help">好友开房</button><button data-action="create-duel">吕布搦战</button><button data-action="create-demo">人工主持</button></div>
         </div>
       </main>
       <footer class="cover-footer"><span>单人练习 <i></i> 七席陪练</span><span>单人试玩 · V${esc(info.version)}</span></footer>
@@ -1040,7 +1044,7 @@ function treaties(){
  const form=can&&!state.council.cards?.some(x=>x.key==='block'&&!x.denied&&x.ids[0]===me)&&myTurns().length<(state.turnLimit||3)&&pacts.filter(x=>x.actor===me).length<(state.treatyLimit||1)?'<div class="pact-form"><select aria-label="提议" data-field="pactKind">'+Object.entries(treatyNames).map(([k,v])=>'<option value="'+k+'" '+(k===kind?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
  (kind==='vouch'?'':'<select aria-label="邀请谁" data-field="pactPeer">'+optionList(ids,f.pactPeer,'邀请谁')+'</select>')+
  '<select aria-label="针对谁" data-field="pactTarget">'+optionList(ids,f.pactTarget,'针对谁')+'</select><button class="secondary" data-action="propose">公开提议</button></div><small>每次提议占一次发言。应允免费，首投可反悔，锁票后核对。</small>':'';
- return entries||form?'<section class="panel diplomacy"><div class="panel-head"><h2>合纵连横</h2><span class="tag">公开盟约</span></div>'+entries+form+'</section>':'';
+ return entries||form?'<section class="panel diplomacy"><div class="panel-head"><h2>合纵连横</h2><span class="tag">公开盟约</span></div>'+entries+(form?'<details class="accord" '+(f.pactPeer||f.pactTarget||f.pactKind||state.story?'open':'')+'><summary>提出盟约</summary>'+form+'</details>':'')+'</section>':'';
 }
 function speakPanel() {
   if (state.phase !== 'discussion' || !state.you || !person(state.you.id)?.alive) return '';
@@ -1359,7 +1363,7 @@ function actorActions(a, p, h) {
       : skillInfo(h, a.skillUsed) + (h.timing === 'discussion' && !a.skillUsed
       ? `${targetFields(h.type, f)}<button class="primary" data-action="use-skill">公开发动「${h.skill}」</button>`
       : '<div class="notice">轮到你时，谈谈昨夜的线索和你怀疑的人。</div>');
-    return (state.council.pin===p.id?pinBallot(p,a,f):'')+daytime + orderForm(a, f);
+    return (state.council.pin===p.id?pinBallot(p,a,f):'')+(isHost()||h.timing==='night'?daytime:'<details class="field-skill" '+(h.timing==='discussion'&&!a.skillUsed?'open':'')+'><summary>'+h.skill+' · '+(a.skillUsed?'已用':h.timing==='discussion'?'现在可用':'技能说明')+'</summary>'+daytime+'</details>') + orderForm(a, f);
   }
   if (voting()) {
     const runoff = state.phase === 'revote';
@@ -2583,6 +2587,15 @@ document.addEventListener('click', async event => {
     if (entryTab !== 'join') history.replaceState({}, '', '/');
     return renderLanding();
   }
+  if(type==='friends-help')return confirmBox('好友开房 · 局域网','在项目文件夹双击 start.cmd，保持窗口开启。选择人工或自动主持建房，复制大厅中的局域网邀请链接，或请同一网络的好友扫码入席。此离线页仅供单人使用。');
+  if(['direct-play','direct-daily','direct-march'].includes(type)){
+    if(seats.length&&!await confirmBox('开启新局','会替换本标签页的上一局，独立剧情和征战记录保留。'))return;
+    await enterRoom(()=>roomClient.createAuto('练习玩家',true,true));
+    if(state?.phase!=='lobby'||!state.practice)return;
+    if(type==='direct-march'){const el=$('.conquest');el.open=true;return jumpPanel('.conquest')}
+    if(type==='direct-daily'&&!await act({type:'daily'},roomClient.step(state)))return;
+    return act({type:'ready',ready:true},roomClient.step(state));
+  }
   if(type==='chronicle'){if(state)leave();return showStory()}
   if(type==='chronicle-back')return renderLanding();
   if(type==='chronicle-play'){
@@ -2807,12 +2820,15 @@ function teach(step){
 function canPoint(p){return !!state.you&&p.alive&&!['ended','lobby','reading'].includes(state.phase)}
 function commandBar(){
  if(!state.you||['reading','lobby','ended'].includes(state.phase))return '';
- const links=[['.board-panel','席位'],['.private-panel','密令'],['#action-panel',voting()?'投票':'行动'],['.statement','发言'],['.diplomacy','盟约'],['.speeches','军议'],['.ledger','票簿']];
+ const links=[...(state.you.card&&!state.you.card.spent&&state.phase==='discussion'?[['.kit','锦囊']]:[]),['.board-panel','席位'],['.private-panel','密令'],['#action-panel',voting()?'投票':'行动'],['.statement','发言'],['.diplomacy','盟约'],['.speeches','军议'],['.ledger','票簿']];
  return '<nav class="war-dock" aria-label="军议快捷栏">'+links.filter(([key])=>inCouncil()||!['.statement','.diplomacy','.speeches'].includes(key)).map(([key,title])=>'<button data-action="jump" data-id="'+key+'">'+title+'</button>').join('')+'<button data-action="book">军情簿</button></nav>';
 }
 function jumpPanel(key){
+ if(key==='.kit'&&$('.kit'))$('.kit').open=true;
  const el=$(key);
  if(!el)return toast('此阶段暂无该项操作');
+ if(key==='.diplomacy'&&el.querySelector('.accord'))el.querySelector('.accord').open=true;
+ if(key==='#action-panel'&&el.querySelector('.field-skill'))el.querySelector('.field-skill').open=true;
  el.scrollIntoView({block:'center',behavior:reducedMotion.matches?'instant':'smooth'});
  el.classList.add('point-lit');setTimeout(()=>el.classList.remove('point-lit'),1200);
 }
