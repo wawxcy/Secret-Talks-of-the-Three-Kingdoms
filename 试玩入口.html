@@ -4604,7 +4604,7 @@ function forum(s,list){
     const root=list.find(l=>l.id===s.topic);
     return '<small class="debate-link">第 '+s.round+' 轮 · 论'+esc(heroName(root?.actor))+'所言「'+esc(root?.text.slice(0,28))+'…」</small>';
   }
-  if(state.phase!=='discussion'||!state.you?.alive||s.actor===state.you.id||!person(s.actor)?.alive||myTurns().length>=3)return '';
+  if(state.phase!=='discussion'||!person(state.you?.id)?.alive||s.actor===state.you.id||!person(s.actor)?.alive||myTurns().length>=3)return '';
   const prior=list.filter(l=>l.topic===s.id&&l.intent==='debate');
   if(prior.length>=3)return '<small>三轮已毕</small>';
   return '<div class="moves"><small>舌战 · '+(prior.length+1)+'</small>'+Object.entries({back:'声援',press:'逼问票向',audit:'请人核票'}).filter(([k])=>!prior.some(l=>l.actor===state.you.id&&l.position===k)).map(([k,label])=>'<button class="ask" data-action="debate" data-id="'+esc(s.id)+'" data-move="'+k+'">'+label+'</button>').join('')+'</div>';
