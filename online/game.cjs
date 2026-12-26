@@ -326,6 +326,12 @@ function lineupAdvice(ids) {
   return {info,control,guard,advice};
 }
 // Weigh one public claim per source. An accusation remains a claim, even for a daytime hero.
+const TRAITS={"cao":["宁疑勿纵，善用试探",1,5,4,4,4,5],"liu":["宽仁重诺，先听辩解",5,2,1,3,1,2],"zhuge":["逐条核证，谋定后动",3,5,2,1,2,3],"sima":["耐心观望，伺机发难",1,5,1,1,1,5],"guan":["重诺守义，追究背约",4,3,3,3,4,1],"zhang":["直言快语，受激必争",3,2,5,5,5,1],"lv":["好胜敢斗，当面还击",2,2,5,5,4,3],"diao":["善解人意，借力周旋",3,4,2,3,3,5],"zhao":["慎选同伴，出手护人",4,4,2,2,1,1],"zhou":["争先定调，针锋相对",2,4,5,3,4,4],"guo":["另辟蹊径，敢押险招",3,3,4,5,2,4],"sun":["权衡利害，择机转向",3,4,3,2,2,3]};
+function disposition(id,faction){
+ const [style,trust,vigilance,attack,risk,grudge,deceit]=TRAITS[id];
+ const spy=faction==='spy';
+ return {style,trust:spy?Math.max(1,trust-1):trust,vigilance,attack,risk,grudge,deceit:spy?deceit:0};
+}
 function intelWeight(room,bot,add) {
   if(room.players.some(p=>p.heroId==='zhuge'))return;
   const seen=new Set();
@@ -954,7 +960,7 @@ function memoryInfluence(room,observer,add){
   if(!room.councilHistory?.length)return;
   const hero=observer.heroId;
   for(const [id,m] of recollect(room,observer)){
-    const grudge=hero==='zhang'?12:hero==='lv'?9:hero==='sima'?1:3;
+    const grudge=[0,1,2,3,9,12][TRAITS[hero]?.[5]||3];
     const gratitude=hero==='liu'?14:hero==='cao'?1:5;
     const promise=['guan','zhuge','guo'].includes(hero)?10:4;
     const coordination=['zhou','cao','sima'].includes(hero)?16:6;
@@ -1326,7 +1332,7 @@ function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, mov
 }
 function claimFor(room, bot, note) {
   const name = id => heroTitle(room, id);
-  const threshold=LEVELS[room.difficulty || 'normal'].bluff;
+  const threshold=Math.max(0,LEVELS[room.difficulty || 'normal'].bluff+(disposition(bot.heroId,bot.faction).deceit-3)*5);
   const invert = bot.faction==='spy' && randomInt(100)<(spyPlan(room,bot)?.mode==='bluff' ? Math.min(90,threshold+5) : threshold);
   const id = note.target;
   if(note.skill==='guo' && getPlayer(room,id).alive) {
@@ -1782,6 +1788,18 @@ function smartVote(room, bot, options) {
     if (base.has(room.ownerId)) base.set(room.ownerId, base.get(room.ownerId) - (room.difficulty === 'easy' ? 7 : 3));
   }
   const scores = personalScores(bot.heroId,base,statements,pledge?.target);
+  const trait=disposition(bot.heroId,bot.faction);
+  // Count each public voice once. Never override a known side or a decisive private report.
+  const heard=new Set();
+  for(const s of statements){
+    if(!s.stance || heard.has(s.actor) || s.actor===bot.id)continue;
+    heard.add(s.actor);
+    const id=s.target===bot.id?s.actor:s.target;
+    if(!scores.has(id) || Math.abs(base.get(id))>=90)continue;
+    const reaction=s.target===bot.id ? (s.stance>0?trait.attack-2:1-trait.trust)
+      : (base.get(s.actor)||0)>12 ? 2-trait.vigilance : trait.trust-3;
+    scores.set(id,scores.get(id)+reaction*(s.target===bot.id?1:s.stance));
+  }
   const plan=spyPlan(room,bot);
   if(plan && scores.has(plan.target)){
     const weight=room.difficulty==='easy'?0.35:room.difficulty==='hard'?1:0.7;
@@ -1793,7 +1811,7 @@ function smartVote(room, bot, options) {
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
   const best = Math.max(...nonSelf.map(id => scores.get(id)));
-  const margin = room.difficulty === 'hard' ? 0 : bot.faction === 'spy' && room.difficulty === 'easy' ? 36 : 5;
+  const margin = room.difficulty === 'hard' ? 0 : bot.faction === 'spy' && room.difficulty === 'easy' ? 36 : 2+trait.risk;
   const tied = nonSelf.filter(id => scores.get(id) >= best - margin);
   return tied[randomInt(tied.length)];
 }
@@ -2200,7 +2218,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

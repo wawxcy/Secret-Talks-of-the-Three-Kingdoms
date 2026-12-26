@@ -21,3 +21,17 @@ test('单鹰视下相同报告只计一次，隐藏阵营互换无影响',()=>{
  const points=()=>{let sum=0;g.intelWeight(room,p[4],(id,n)=>sum+=n);return sum};
  assert.equal(points(),32);p[0].faction='ally';p[5].faction='spy';assert.equal(points(),32);
 });
+test('十二将性格、阵营修正与图鉴相符',()=>{
+ const styles=new Set(),fs=require('node:fs');
+ const src=fs.readFileSync(require.resolve('../public/app.js'),'utf8');
+ for(const h of g.ALL_HEROES){
+ const a=g.disposition(h.id,'ally'),b=g.disposition(h.id,'spy');
+ styles.add(a.style);assert(src.includes(a.style));assert.equal(a.deceit,0);assert.ok(b.deceit>0&&b.trust<=a.trust);
+ for(const k of ['trust','vigilance','attack','risk','grudge','deceit'])assert.ok(b[k]>=1&&b[k]<=5);
+ }
+ assert.equal(styles.size,12);
+});
+test('变更阵营只影响本人决策，不公开伪装数值',()=>{
+ const {p,view}=table();const before=view(4).players;p[0].faction='ally';p[6].faction='spy';
+ assert.deepEqual(view(4).players,before);assert(!JSON.stringify(view(4)).includes('deceit'));
+});

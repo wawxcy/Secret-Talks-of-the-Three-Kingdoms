@@ -313,6 +313,7 @@ const galleryHeroes = [{"id":"cao","name":"曹操","title":"乱世雄主","skill
 {"id":"zhou","name":"周瑜","title":"江东都督","skill":"反间","text":"指定另外两人各自秘密选择一名怀疑对象。只公开是否一致，终局公开选择。","tips":["点两名立场相似的人，密选后分别追问。","让意见相左的人互相解释，别急着替人作证。"],"quote":"两位将军，怀疑谁？"},
 {"id":"guo","name":"郭嘉","title":"颍川奇佐","skill":"遗计","text":"出局而胜负未分时，选择一名存活者查验，再指定另一名存活者密收结果。","tips":["将查验交给有公信力的人，收信者可能也是内应。","用真实查验为同伴提供掩护。"],"quote":"这封密信，交给你了。"},
 {"id":"sun","name":"孙权","title":"江东雄主","skill":"制衡","text":"首投唯一最高且有次高票时，令最高与全部并列次高者重新受投，每人一票。","tips":["次高票有嫌疑人时，再考虑救下领票者。","先看加投范围里有几名盟军。"],"quote":"且慢，诸位再议！"}];
+const persona={"cao":["宁疑勿纵，善用试探",1,5,4,4,4,5],"liu":["宽仁重诺，先听辩解",5,2,1,3,1,2],"zhuge":["逐条核证，谋定后动",3,5,2,1,2,3],"sima":["耐心观望，伺机发难",1,5,1,1,1,5],"guan":["重诺守义，追究背约",4,3,3,3,4,1],"zhang":["直言快语，受激必争",3,2,5,5,5,1],"lv":["好胜敢斗，当面还击",2,2,5,5,4,3],"diao":["善解人意，借力周旋",3,4,2,3,3,5],"zhao":["慎选同伴，出手护人",4,4,2,2,1,1],"zhou":["争先定调，针锋相对",2,4,5,3,4,4],"guo":["另辟蹊径，敢押险招",3,3,4,5,2,4],"sun":["权衡利害，择机转向",3,4,3,2,2,3]};
 function gallery(id='zhao'){
   const h=galleryHeroes.find(x=>x.id===id);
   if(!h)return;
@@ -321,7 +322,7 @@ function gallery(id='zhao'){
   const art=id==='lv'?'lubu':id;
   $('#gallery-main').innerHTML='<nav class="scroll-heroes">'+cards+'</nav><article class="hero-bio">'+
     '<div class="bio-art" style="background-image:linear-gradient(transparent 35%, #0a0c11ed),var(--'+art+'-art)"><span>'+h.title+'</span><h2>'+h.name+' · '+h.skill+'</h2></div>'+
-    '<p>'+h.text+'</p><p><b>盟军　</b>'+h.tips[0]+'</p><p><b>内应　</b>'+h.tips[1]+'</p>'+
+    '<p>'+h.text+'</p><p><b>军议性格　</b>'+persona[id][0]+'</p><div class="temper-grid">'+['信任','警惕','攻势','冒险','记仇','伪装'].map((n,i)=>'<span>'+n+' <b>'+persona[id][i+1]+'/5</b></span>').join('')+'</div><p><b>盟军　</b>'+h.tips[0]+'</p><p><b>内应　</b>'+h.tips[1]+'</p>'+
     '<p class="tiny muted">近期出场 '+records.length+' 局 · 胜 '+records.filter(r=>r.won).length+' 局 · 挑战通过 '+records.filter(r=>r.passed).length+' 次</p>'+
     '<button class="primary" data-action="gallery-preview" data-id="'+id+'">试看「'+h.skill+'」</button> <span class="tiny">含台词 · 随音量设置</span></article>';
   if(!$('#gallery').open)$('#gallery').showModal();
