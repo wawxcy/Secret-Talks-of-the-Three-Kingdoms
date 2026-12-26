@@ -9,3 +9,4 @@ require('./client.test.cjs');
 require('./solo.test.cjs');
 require('./view.test.cjs');
 require('./council13.test.cjs');
+require('./meeting.test.cjs');

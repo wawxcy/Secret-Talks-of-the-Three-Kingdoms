@@ -713,6 +713,7 @@ function header(inRoom = false) {
     <button class="secondary small" data-action="gallery">图鉴</button>
     <button class="secondary small" data-action="mix" aria-label="分轨音量">音量</button>
     ${!inRoom || (state.phase === 'ended' && !isHost()) ? '<button class="secondary small" data-action="career">战绩</button>' : ''}
+    ${!inRoom?'<button class="secondary small" data-action="learn">初入军营</button>':''}
     <button class="secondary small" data-action="rules"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M10 5Q7 2 2 3v12q5-1 8 2 3-3 8-2V3q-5-1-8 2Zm0 0v12"/></svg>玩法手札</button>${inRoom ? '<button class="secondary small" data-action="home">回到入口</button>' : ''}</div></header>`;
 }
 const soloNote = () => state?.practice ? (state.smartBots ? '你与七个智能推理演示席 · 自动主持' : '你与七个演示席 · 自动主持') : '单人试玩 · 八个演示席';
@@ -2285,6 +2286,7 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if(type==='learn')return teach(0);
   score.unlock();
   if(type.startsWith('reel-')){
     const slider=$('#frame-seek'),play=$('[data-action="reel-play"]'),i=Number(slider.value);
@@ -2536,3 +2538,44 @@ async function boot() {
   setInterval(updateClock, 500);
 }
 boot();
+
+
+// A scripted table, isolated from saved practice games and live rooms.
+const academy=[
+ ['奉命入营','拆开密令','八人中六名盟军、两名内应。阵营与武将分开发放。你扮演诸葛亮，身份只给自己看。'],
+ ['夜观天象','观星 · 点曹操','首夜，查验两名其他武将的阵营是否相同。先点曹操。'],
+ ['夜观天象','观星 · 再点刘备','点刘备，再将两人的阵营作比较。观星每局只能使用一次。'],
+ ['帐前军议','听取军议','观星结果为阵营不同。关羽昨夜守护成功，无人阵亡。刘备说自己是盟军，曹操却说他俩同阵营。'],
+ ['疑云初现','标记高疑 · 曹操','点曹操，在军情簿中将他记为高疑。这个标记只有你能看见。'],
+ ['舌战群儒','引用对质','曹操说「我和刘备同属盟军」。这与观星结果不符，引用他的原话，要求提供旁证。'],
+ ['军令如山','立状 · 首投曹操','曹操改口「我只是猜测」。当众许诺你的票向。立状后仍需亲自投票。'],
+ ['军令如山','投票 · 曹操','现在投出放逐票。锁票前可以改票，结算时按首投核对军令状。'],
+ ['军令如山','投票 · 貂蝉','曹操以五票出局，亮明内应。次夜张飞阵亡，司马懿查到貂蝉有行动。貂蝉只能白天用技能，夜里行动意味着她执行了暗杀。'],
+ ['真相大白','重温教学','盟军获胜。第一日观星拆穿曹操与刘备同阵营的说法。次日貂蝉四票出局。下次遇到公开查验报告，要记得报告人也可能说谎。']
+];
+let teachHints=true;
+function teach(step){
+ const chapter=[1,2,2,3,4,5,6,6,6,7][step], [title,label,body]=academy[step];
+ const ids=['cao','liu','sima','guan','zhang','lv','diao','zhuge'];
+ const target=({1:'cao',2:'liu',4:'cao',7:'cao',8:'diao'})[step];
+ let dialog=$('#academy');
+ if(!dialog){
+  dialog=document.createElement('dialog');dialog.id='academy';dialog.setAttribute('aria-label','初入军营');document.body.append(dialog);
+  dialog.addEventListener('click',e=>{
+   const b=e.target.closest('[data-lesson]');if(!b)return;
+   const k=b.dataset.lesson;
+   if(k==='exit'){dialog.close();return}
+   if(k==='hint'){teachHints=!teachHints;teach(Number(dialog.dataset.step));return}
+   if(k==='wrong'){dialog.querySelector('output').textContent='再看一下线索，'+academy[Number(dialog.dataset.step)][1]+'。';return}
+   teach((Number(dialog.dataset.step)+1)%academy.length);
+  });
+ }
+ dialog.dataset.step=step;
+ const seats=ids.map(id=>{
+  const hero=galleryHeroes.find(g=>g.id===id),out=step>=8&&['zhang','cao'].includes(id)||step===9&&id==='diao';
+  const status=out||step===9?(['cao','diao'].includes(id)?'内应':'盟军'):id==='zhuge'&&step?'你 · 盟军':id==='cao'&&step>=5?'高疑':id==='cao'&&step===2?'已选':'';
+  return '<button class="'+(target===id&&teachHints?'lit':'')+'" data-lesson="'+(target===id?'next':'wrong')+'" '+(!target||out?'disabled':'')+'><i class="speech-avatar hero-'+id+'"></i>'+hero.name+'<small>'+status+'</small></button>';
+ }).join('');
+ dialog.innerHTML='<div class="panel-head"><span>初入军营 · '+chapter+' / 7</span><button class="small secondary" data-lesson="hint">'+(teachHints?'关闭':'开启')+'提示</button><button class="small secondary" data-lesson="exit">'+(step===9?'完成教学':'跳过')+'</button></div><progress max="10" value="'+(step+1)+'"></progress><h2>'+title+'</h2><div class="training-table">'+seats+'</div><p>'+body+'</p><output></output>'+(target?'<strong>↑ '+label+'</strong>':'<button class="primary wide" data-lesson="next">'+label+'</button>')+'<small>教学演练 · 固定剧情，不计战绩</small>';
+ if(!dialog.open)dialog.showModal();
+}
