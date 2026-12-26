@@ -1098,3 +1098,9 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 @media(prefers-reduced-motion:reduce){.secret-scroll *,.scheme,.face-off,.omen,.winner>*{transition:none!important;animation:none!important}}
 
 .kit{padding:12px;border:1px solid #ba9357;background:linear-gradient(115deg,#362918,#161916);color:#eed4a0;border-radius:8px;margin:10px 0}.kit summary{cursor:pointer;font-weight:bold}.kit b{display:block;margin-top:10px;font:700 22px serif}.kit-choice{width:100%;margin-bottom:6px}
+
+.conquest{margin:12px 0;border-block:1px solid #b79c613d;padding:10px 0}.conquest summary{cursor:pointer;color:#e8c781}
+.conquest select{width:auto;margin-right:10px}.expedition{margin:10px auto;background:linear-gradient(120deg,#322716,#131d1d);color:#e9d4a5}
+.expedition ol{display:grid;grid-template-columns:repeat(5,1fr);margin:12px 0;padding:0;list-style:none;gap:6px}
+.expedition li{text-align:center;padding:8px 1px 14px;background:#49463d;color:#dbcdb8;font-size:clamp(11px,2.9vw,16px);clip-path:polygon(0 0,100% 0,100% 100%,50% 83%,0 100%)}
+.expedition li.current{color:#fff0c6;background:#913c29}.expedition li.taken{background:#215e52}.march-rewards{display:flex;gap:10px;flex-wrap:wrap}.march-rewards button{flex:1 1 140px}.march-rewards small{display:block;font-weight:400;margin-top:5px}

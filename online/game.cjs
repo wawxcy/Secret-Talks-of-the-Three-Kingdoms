@@ -226,6 +226,54 @@ const CARDS={
  reply:['反客为主','被当面质询后，免费反问对方一次',0],ward:['无懈可击','自动抵消一次针对你的锦囊',0],
  rest:['以逸待劳','今日多一次发言',0],block:['釜底抽薪','禁止一席今日新提盟约',1]
 };
+const STAGES=['初入乱世','群雄并起','暗流涌动','奇谋百出','问鼎天下'];
+const GIFTS={
+ clue:['知己知彼','首日汇总公开质疑与声援'],extra:['能言善辩','首日多一次发言'],
+ swap:['锦囊妙计','下一关从两张锦囊中选一张'],forecast:['运筹帷幄','提前得知下一关首日事件'],retry:['东山再起','此后落败可重试一关']
+};
+function expedition(r,hero,reward){
+ ensure(r.practice&&r.auto&&r.players.length===8,'仅限单人练习');
+ let m=r.expedition;
+ if(!m){
+  ensure(r.phase==='lobby'&&heroPool.includes(hero),'请在大厅点将');
+  m={hero,stage:1,lives:0,trail:[]};r.expedition=m;
+ }else{
+  ensure(r.phase==='ended','本关尚未结束');
+  if(m.victory){
+   ensure(m.stage<5&&m.offers.includes(reward),'请选择本次奖励');
+   m.stage++;if(reward==='retry')m.lives++;
+  }else{
+   ensure(m.lives>0&&reward==='again','没有重试机会');m.lives--;reward=null;
+  }
+  clearRound(r);enter(r,'lobby');
+ }
+ m.gift=m.stage>1?reward:null;m.victory=null;m.offers=[];m.alternate=null;m.forecast=null;
+ r.daily=null;r.mission='';r.smartBots=true;r.difficulty=['normal','normal','hard','hard','genius'][m.stage-1];
+ r.lineup={mode:m.stage===1?'classic':'random',ids:[]};
+ r.kits=m.stage>=4||m.gift==='swap';
+ eventsConfig(r,m.stage>=3?'storm':'classic');
+ const owner=getPlayer(r,r.ownerId);owner.lobbyReady=true;
+ start(r);
+ if(m.gift==='forecast'&&r.events.keys.length)m.forecast=shuffle(r.events.keys.filter(k=>k!=='rumor'))[0];
+ if(m.gift==='swap')m.alternate=shuffle(r.players.filter(p=>p!==owner))[0].card.key;
+}
+function award(r){
+ const m=r.expedition;
+ if(!m||m.victory!==null)return;
+ m.victory=r.winner===getPlayer(r,r.ownerId).faction;
+ m.trail.push({stage:m.stage,won:m.victory,days:r.day});
+ if(m.victory&&m.stage<5)m.offers=shuffle(Object.keys(GIFTS).filter(k=>m.stage>1||k!=='forecast')).slice(0,3);
+}
+function marchView(r){
+ const m=r.expedition;
+ if(!m)return;
+ const lines=r.council?.speeches||[];
+ const signal=m.gift==='clue'&&r.day===1&&r.phase==='discussion'?living(r).map(p=>{
+  const on=lines.filter(s=>s.target===p.id);
+  return heroTitle(r,p.id)+' '+on.filter(s=>s.stance>0).length+' 疑 / '+on.filter(s=>s.stance<0).length+' 保';
+ }).join(' · '):'';
+ return {...m,signal,stages:STAGES,gifts:GIFTS,preview:m.forecast&&WEATHER[m.forecast][0],second:m.alternate&&CARDS[m.alternate][0]};
+}
 function issueCards(r){
  if(!r.kits||r.mission)return;
  const deck=shuffle(Object.keys(CARDS));
@@ -550,6 +598,11 @@ function start(room) {
   deal(room,heroes);
 }
 function deal(room,heroes){
+  if(room.expedition){
+    const id=room.expedition.hero,i=heroes.indexOf(id);
+    if(i>=0)heroes[i]=heroes[0];
+    heroes[0]=id;
+  }
   const factions = shuffle(['ally','ally','ally','ally','ally','ally','spy','spy']);
   room.players.forEach((player, index) => {
     player.heroId = heroes[index];
@@ -587,14 +640,14 @@ function drawWeather(room){
  const lines=(room.councilHistory||[]).flatMap(d=>d.lines).filter(l=>l.kind==='discussion'&&l.text);
  const keys=room.events.keys.filter(k=>!room.omens.some(e=>e.key===k)&&(k!=='rumor'||lines.length));
  if(!keys.length)return;
- const key=keys[randomInt(keys.length)],e={key,day:room.day};
+ const key=(room.day===1&&room.expedition?.forecast)||keys[randomInt(keys.length)],e={key,day:room.day};
  if(key==='rumor'){
   const l=lines[randomInt(lines.length)];e.quote={actor:l.actor,text:l.text,day:l.day};
  }
  room.weather=e;room.omens.push(e);
  log(room,'战场风云 · '+WEATHER[key][0]+'。'+WEATHER[key][1]);
 }
-const turnLimit=(room,id)=>(room.weather?.key==='candle'?4:3)+(id&&trickToday(room,'rest',id)?1:0);
+const turnLimit=(room,id)=>(room.weather?.key==='candle'?4:3)+(id&&trickToday(room,'rest',id)?1:0)+(room.day===1&&room.expedition?.gift==='extra'&&id===room.ownerId?1:0);
 const treatyLimit=room=>room.weather?.key==='league'?2:1;
 function beginNight(room) {
   room.scheme=null;
@@ -615,7 +668,7 @@ function checkWinner(room) {
   if (spies === 0) room.winner = 'ally';
   else if (spies >= survivors.length - spies) room.winner = 'spy';
   if (room.winner) {
-    enter(room, 'ended');
+    enter(room, 'ended');award(room);
     log(room, room.winner === 'ally' ? '内应全部出局，盟军获胜！' : '内应人数达到或超过盟军，内应获胜！');
   }
 }
@@ -2736,6 +2789,14 @@ function performAction(room, auth, data) {
       requireHost();
       fillBots(room);
       break;
+    case 'march':
+      requireOwner();return expedition(room,data.hero,data.reward);
+    case 'swapKit':{
+      requireOwner();const m=room.expedition;
+      ensure(room.phase==='reading'&&m?.alternate,'请在读牌时选择锦囊');
+      const other=room.players.find(p=>p.card.key===m.alternate);
+      [other.card,actor.card]=[actor.card,other.card];m.alternate=null;break;
+    }
     case 'kits':
       if(room.auto)requireOwner();else requireHost();
       ensure(room.phase==='lobby'&&!room.mission&&typeof data.on==='boolean','只可在自由开局前配置锦囊');
@@ -2799,6 +2860,9 @@ function performAction(room, auth, data) {
         ensure(room.phase === 'ended', '自动主持房间需要等到终局再开');
       } else requireHost();
       checkpoint(room);
+      if(room.expedition){
+        delete room.expedition;room.kits=false;room.lineup=null;room.events=null;room.difficulty='normal';
+      }
       clearRound(room);
       enter(room, 'lobby');
       break;
@@ -2898,7 +2962,7 @@ function serialize(room, auth) {
     duration: durationOf(room),
     players, heroes: heroesOf(room).map(h=>({...h,style:TRAITS[h.id][0]})), logs: room.logs.slice(-120), lastVote: votes.at(-1)||null,
     events:room.events||{mode:'classic',keys:[]},weather:room.weather,omens:room.omens||[],turnLimit:turnLimit(room,me?.id),treatyLimit:treatyLimit(room),
-    kits:!!room.kits&&!room.mission,
+    expedition:marchView(room),kits:!!room.kits&&!room.mission,
     eventList:lobby||room.weather||ended?WEATHER:undefined,
     voteHistory: votes, winner: room.winner, declarations: room.declarations || [],
     pastCouncils: (room.councilHistory || []).map(h => ({day:h.day, lines:h.lines.map(publicSpeech),
@@ -2923,7 +2987,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

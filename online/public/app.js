@@ -741,6 +741,7 @@ function renderSolo() {
         <div class="cover-pair">六名盟军 <span>与</span> 两名内应</div>
         <p>夜听风声，昼辨人心。<br>问清他的立场，再投出你的放逐票。</p>
         <div class="cover-actions">
+          ${roomClient.marchInfo?.()?'<button class="resume-solo" data-action="march-load">逐鹿中原 · 继续征战</button>':''}
           ${seats.length ? '<button class="resume-solo" data-action="resume" data-index="0">继续上局</button>' : ''}
           <button class="gold-action" data-action="create-practice">亲自入席 ${arrow}</button>
           <button class="practice-action" data-action="create-duel">进入军议 <span>吕布搦战</span></button>
@@ -884,6 +885,7 @@ function trainingPanel() {
     const cards = [{id:'',name:'自由练习',goal:'随机抽取身份和武将，按阵营胜负结算。'}, ...challenges.filter(c=>!c.roster)];
     return `<section class="panel training"><div class="panel-head"><h2>单人演武</h2>
       <span class="tiny muted">近 200 局 · 本难度通关 ${cleared.size} / ${challenges.length}</span></div>
+      ${solo?conquestSetup():''}
       <div class="levels">${['easy','normal','hard','genius'].map(id=>levels.find(l=>l.id===id)).filter(Boolean).map(l => `<button data-action="level" data-id="${l.id}" aria-pressed="${difficulty === l.id}">${l.name}</button>`).join('')}</div>
       <p class="tiny muted">${esc(level.hint)}</p>
       <div class="practice-start">
@@ -1631,7 +1633,7 @@ function medalPanel(){
     Object.entries(medals).map(([key,[name,rule]])=>'<div><b class="'+(claimed.has(key)?'gold':'muted')+'">'+(claimed.has(key)?'已达成':'未达成')+' · '+name+'</b><small>'+rule+'</small></div>').join('')+'</details>';
 }
 function logCareer(prev, next) {
-  if(next.branching)return;
+  if(next.branching||next.expedition)return;
   if (next.isHost || !next.you || !next.dealId || next.phase === 'lobby') return;
   const finished = next.phase === 'ended';
   if (!finished && prev?.dealId === next.dealId && prev.phase !== 'ended') return;
@@ -2271,7 +2273,7 @@ function autoGuide() {
     buttons += `<button class="secondary small" data-action="timer">${paused ? '继续计时' : '暂停计时'}</button>`;
     if (paused) buttons += '<button class="secondary small" data-action="timer-restart">重新计时</button>';
   }
-  if (owner && phase === 'ended'&&!state.branching) buttons = '<button class="primary small" data-action="reset">保留席位，再开一局</button>';
+  if (owner && phase === 'ended'&&!state.branching&&!state.expedition) buttons = '<button class="primary small" data-action="reset">保留席位，再开一局</button>';
   return `<section class="auto-guide${paused ? ' paused' : ''}" aria-label="自动主持"><div class="guide-line"><b>自动主持</b>${state.smartBots && state.players.some(p => p.simulated) ? '<span class="tag ai-badge">智能推理 AI</span>' : ''}<span>${line}</span></div>${buttons ? `<div class="guide-tools">${buttons}</div>` : ''}</section>`;
 }
 function logsPanel() {
@@ -2360,7 +2362,7 @@ function renderGame() {
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
     <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
-    ${result}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
+    ${result}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
@@ -2559,6 +2561,10 @@ document.addEventListener('click', async event => {
     if (entryTab !== 'join') history.replaceState({}, '', '/');
     return renderLanding();
   }
+  if(type==='march-load'){
+    if(await confirmBox('继续征战','将载入本机最近的征战进度，替换当前标签页的练习。'))return enterRoom(()=>roomClient.resumeMarch());
+    return;
+  }
   if (type === 'resume') return enterRoom(() => seats[Number(b.dataset.index)]);
   if (['create-demo','create-duel','create-practice'].includes(type)) {
     if (solo && seats.length && !await confirmBox('开始新的演示', '这会替换当前标签页保存的上一局，是否继续？')) return;
@@ -2596,6 +2602,12 @@ document.addEventListener('click', async event => {
     case 'mission':
       return send({type:'practiceSettings', difficulty:type === 'level' ? b.dataset.id : state.training.difficulty,
         mission:type === 'mission' ? b.dataset.id : state.training.mission});
+    case 'march':{
+      const hero=$('#march-hero')?.value;
+      if(hero&&roomClient.marchInfo()&&!await confirmBox('重新出征','新征程将覆盖上次征战存档，保留最佳纪录。'))return;
+      return send({type,hero,reward:b.dataset.reward});
+    }
+    case 'swapKit':return send({type});
     case 'rewind':return send({type,index:Number(b.dataset.index)});
     case 'kits':return send({type,on:!state.kits});
     case 'events':return send({type,mode:b.dataset.mode,keys:Array.from(document.querySelectorAll('.omen-pool input:checked'),e=>e.value)},'已调整玩法');
@@ -3050,4 +3062,26 @@ function rewindPanel(){
  (done?'<p>原局 · '+side(o.winner)+'胜 · '+history(o.votes)+'</p>'+
  (state.branching?'<p>重演 · '+side(state.winner)+'胜 · '+history(state.voteHistory)+'</p>':'')+
  '<details><summary>选择重演节点</summary><p>从这里重新决策。后续陪练会重新行动，重演不计战绩、星级或成就。</p><div class="button-row">'+o.nodes.map((x,i)=>'<button data-action="rewind" data-index="'+i+'">第'+x.day+'日 · '+esc(x.name)+'</button>').join('')+'</div></details>':'<small> 不计正式战绩</small>')+'</section>';
+}
+
+function conquestSetup(){
+ const last=roomClient.marchInfo?.();
+ return '<details class="conquest"><summary>逐鹿中原 · 五关征战'+(last?'　最佳 '+last.best+'/5':'')+'</summary>'+
+ '<p>选一名主将连战五关，每关重抽阵营。取胜后选奖励，第四关起全员配锦囊。单独存档，不计常规战绩。</p>'+
+ '<select id="march-hero" aria-label="征战主将">'+state.heroes.map(h=>'<option value="'+h.id+'">'+esc(h.name)+'</option>').join('')+'</select>'+
+ '<button data-action="march">挥师出征</button>'+(last?'<button data-action="march-load">继续第 '+last.stage+' 关</button>':'')+'</details>';
+}
+function marchPanel(){
+ const m=state.expedition;if(!m)return '';
+ const end=state.phase==='ended',next=end&&m.victory&&m.stage<5;
+ const label=m.victory?(m.stage===5?(m.trail.length===5?'五战全胜 · 天下无双':'五关得胜 · 逐鹿霸主'):'此关告捷'):(m.lives?'惜败，可重整旗鼓':'此役止步');
+ const reward=k=>'<button data-action="march" data-reward="'+k+'"><b>'+m.gifts[k][0]+'</b><small>'+m.gifts[k][1]+'</small></button>';
+ return '<section class="panel expedition"><strong>逐鹿中原 · 第 '+m.stage+' 关　'+(end?label:m.stages[m.stage-1])+'</strong>'+
+ '<ol>'+m.stages.map((s,i)=>'<li class="'+(i+1===m.stage?'current':i<m.stage?'taken':'')+'">'+s+'</li>').join('')+'</ol>'+
+ '<small>重试 '+m.lives+' 次　'+(m.gift?m.gifts[m.gift][0]+' · '+m.gifts[m.gift][1]:'')+(m.preview?'　首日 · '+m.preview:'')+'</small>'+
+ (m.signal?'<p>'+esc(m.signal)+'</p>':'')+
+ (m.second&&state.phase==='reading'&&secretReveal?'<p>当前锦囊 · '+state.you.card.info[0]+'　直接确认读牌可保留</p><button data-action="swapKit">改选'+m.second+'</button>':'')+
+ (end&&!state.branching?'<p>'+m.trail.map(t=>'第'+t.stage+'关 '+(t.won?'胜':'负')+' · '+t.days+'日').join('　')+'</p>'+
+ (next?'<p>选择一项奖励，进入下一关</p><div class="march-rewards">'+m.offers.map(reward).join('')+'</div>':!m.victory&&m.lives?'<button data-action="march" data-reward="again">东山再起</button>':'')+
+ '<button class="small" data-action="reset">返回演武大厅</button>':'')+'</section>';
 }

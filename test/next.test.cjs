@@ -79,3 +79,25 @@ test('釜底抽薪阻止新提案，保留已签约定',()=>{
  assert.throws(()=>g.action(r,{player:p[1]},{type:'propose',kind:'vouch',target:p[3].id}),/釜底抽薪/);
  assert.equal(r.council.pacts[0].status,'sealed');
 });
+
+for(const h of g.ALL_HEROES)test('征战点将 '+h.name,()=>{
+ const r=g.createAutoRoom('一',true,true);g.expedition(r,h.id);
+ assert.equal(r.players[0].heroId,h.id);assert.equal(new Set(r.players.map(p=>p.heroId)).size,8);
+ assert.equal(r.phase,'reading');assert.equal(r.difficulty,'normal');assert(!r.players.some(x=>x.card));
+});
+test('征战五关、重试、锦囊挑选、预报与退出隔离',()=>{
+ const r=g.createAutoRoom('一',true,true),p=r.players[0],act=(type,data={})=>g.action(r,{player:p},{type,...data});
+ act('march',{hero:'lv'});assert.throws(()=>act('march',{hero:'cao'}));
+ function finish(win){r.winner=win?p.faction:(p.faction==='ally'?'spy':'ally');r.phase='ended';g.award(r)}
+ for(const k of ['retry','forecast','swap','extra']){
+  finish(true);assert.equal(new Set(r.expedition.offers).size,3);
+  r.expedition.offers[0]=k;act('march',{reward:k});
+  if(k==='retry'){finish(false);act('march',{reward:'again'});assert.equal(r.expedition.stage,2);assert.equal(r.expedition.lives,0)}
+  if(k==='forecast'){act('readCard');assert.equal(r.weather.key,r.expedition.forecast)}
+  if(k==='swap'){const key=r.expedition.alternate;act('swapKit');assert.equal(p.card.key,key);assert.equal(new Set(r.players.map(x=>x.card.key)).size,8);assert.throws(()=>act('swapKit'))}
+ }
+ assert.equal(r.difficulty,'genius');finish(true);assert(!r.expedition.offers.length);act('reset');assert(!r.kits&&!r.expedition&&!p.card);
+});
+test('多人不能请求征战增益',()=>{
+ const r=g.createAutoRoom('一',false,true);assert.throws(()=>g.expedition(r,'lv'));
+});

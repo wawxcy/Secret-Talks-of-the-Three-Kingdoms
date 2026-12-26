@@ -4,7 +4,17 @@
 const roomClient = (() => {
   const key = `miyi.solo.${VERSION}:${location.pathname}`;
   let room = null, active = false;
+  const marchKey=key+'.conquest';
   let frames=[],original=null;
+  function campaignSave(){
+    try{return JSON.parse(localStorage.getItem(marchKey))}catch{return null}
+  }
+  function keepMarch(){
+    if(!room.expedition||original)return;
+    const m=room.expedition,previous=campaignSave();
+    const best=Math.max(previous?.best||0,m.stage-(m.victory?0:1));
+    try{localStorage.setItem(marchKey,JSON.stringify({room,best}))}catch{}
+  }
   const decision={night:'入夜',discussion:'军议',voting:'首投',revote:'加投',rescue:'共患难',diaochan:'离间',balance:'制衡',bequest:'遗计'};
   function timeline(){
     if(!room.practice||!room.auto)return {};
@@ -50,7 +60,7 @@ const roomClient = (() => {
   function commit(next) {
     next.version++;
     next.updatedAt = Date.now();
-    room = next;
+    room = next;keepMarch();
     if(next.phase==='lobby'||next.phase==='reading')frames=[];
     if(next.practice&&!original&&decision[next.phase]&&frames.at(-1)?.stepId!==next.stepId){
       const f=structuredClone(next);
@@ -88,6 +98,16 @@ const roomClient = (() => {
 
   return {
     solo: true,
+    marchInfo(){
+      const x=campaignSave();return x?.room?.expedition?{stage:x.room.expedition.stage,best:x.best}:null;
+    },
+    resumeMarch(){
+      const old=campaignSave()?.room;
+      if(!old?.expedition||!old.practice||!soloTable(old))throw demoOnly();
+      room=old;original=null;frames=[];room.phaseStartedAt=Date.now();room.timerPausedMs=0;
+      if(room.timerPausedAt)room.timerPausedAt=Date.now();
+      commit(room);return seat();
+    },
     info: () => ({version: VERSION, remote: false, addresses: []}),
     current: () => active && room ? seat() : null,
     saved: () => room ? [seat()] : [],
@@ -121,7 +141,7 @@ const roomClient = (() => {
         if(expected?.stepId!==room.stepId)throw new game.GameError('节点已经变更',409);
         return rewind(value,data.index);
       }
-      if(original&&data.type==='reset')throw new game.GameError('请先返回原局');
+      if(original&&['march','reset'].includes(data.type))throw new game.GameError('请先返回原局');
       // Commit after validation, as the HTTP service does. Neither drafts nor failed actions mutate the room.
       const next = structuredClone(room);
       const who = game.authenticate(next, value.token);
