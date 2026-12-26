@@ -1077,7 +1077,8 @@ function floorText({actor, line}) {
 }
 function councilTable() {
   const view = floorView();
-  const seats = state.players.map(p => {
+  const mine=state.players.findIndex(p=>p.id===state.you?.id);
+  const seats = Array.from({length:8},(_,i)=>state.players[mine<0?i:(i+mine+3)%8]).map(p => {
     const h = getHero(p.heroId), me = p.id === state.you?.id;
     const note = notesVisible && NOTE_META[notes.get(p.id)];
     const duel = activeDuel();
@@ -1087,7 +1088,7 @@ function councilTable() {
       : contender ? (p.id === duel[0] ? '挑战者' : '应战者') : state.council.doubleVoter === p.id ? '挟令 ×2' : '';
     const canMark = !isHost() && !me && (notesVisible || !notes.size);
     return `<article class="hero-card ring-seat ${me?'self':''} ${called?'speaking':''} ${!p.alive?'dead':''} ${contender?'duel-candidate':duel?'duel-dim':''}" data-seat-id="${p.id}">
-      <div class="seat-face speech-avatar hero-${h.id}"></div>
+      <button class="seat-face speech-avatar hero-${h.id}" data-action="point" data-id="${p.id}" aria-label="点选${h.name}"></button>
       <span class="seat-no">${p.seat}${me?' · 你':''}</span>
       ${badge ? `<small class="seat-badge">${badge}</small>` : ''}
       <div class="seat-caption"><b>${h.name}</b>${canMark ? `<button class="note-btn ${note?.cls||''}" data-action="cycle-note" data-id="${p.id}" aria-label="${h.name}私密笔记，${note?.label||'添加标记'}">${note?.label||'＋'}</button>` : ''}</div>
@@ -1370,7 +1371,7 @@ function board() {
     const noteBar = canNote && (notesVisible || !notes.size) ? `<div class="note-row"><span class="note-hint">私密笔记</span><button type="button" class="note-btn ${noteInfo ? noteInfo.cls : ''}" data-action="cycle-note" data-id="${p.id}">${noteInfo ? noteInfo.label : '+ 标记'}</button></div>` : '';
     return `<article class="hero-card ${!p.alive ? 'dead' : ''} ${me ? 'self' : ''} ${speaker ? 'speaking' : ''} ${doubled ? 'double-active' : ''} ${focus} ${artClass}" data-seat-id="${p.id}" style="--hero-color:${h?.color || '#b7aa88'}">
       <span class="seat">${number} / ${role || (p.simulated ? 'DEMO' : 'SEAT')}</span><span class="card-status ${lobby && !p.ready ? 'pending' : ''}">${status}</span>
-      <div class="glyph" aria-hidden="true">${h ? '' : '将'}</div><h3 class="hero-name">${h?.name || '待亮将'}${doubled ? '<span class="double-badge">挟令 ×2</span>' : ''}</h3>
+      ${canPoint(p)?'<button class="point-grid" data-action="point" data-id="'+p.id+'">点选</button>':''}<div class="glyph" aria-hidden="true">${h ? '' : '将'}</div><h3 class="hero-name">${h?.name || '待亮将'}${doubled ? '<span class="double-badge">挟令 ×2</span>' : ''}</h3>
       <div class="player-name">${esc(p.name)}${me ? '<span class="own-indicator">· 你</span>' : ''}</div>
       <div class="hero-bottom">${lobby ? `<span class="hero-skill">${p.simulated ? '演示席' : p.id === state.ownerId ? '房主' : '玩家席'}</span>${canInvite() && !me ? `<button class="text-button tiny" data-action="kick" data-id="${p.id}">移出席位</button>` : ''}` : `<span class="hero-skill">${h.skill}${used ? ' · 已用' : ''}</span>${badge}`}</div>${noteBar}</article>`;
   }).join('');
@@ -2181,6 +2182,7 @@ function renderGame() {
   reelFrames=[];
   if(reelTimer!=null){clearInterval(reelTimer);reelTimer=null}
   if (!state) return;
+  $('#point-menu')?.remove();
   const {phase, code, players, gameNo, day, winner} = state;
   if(phase==='draft'){root.innerHTML=draftPanel();updateClock();return;}
   if(phase!=='lobby' || state.training?.mission)selection=null;
@@ -2207,8 +2209,8 @@ function renderGame() {
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
     ${result}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
-    <main class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel():''}${main}</div>
-    <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${invitePanel()}${logsPanel()}</aside></main>${footer()}</div>`;
+    <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel():''}${main}</div>
+    <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
   if(winner && state.recap)updateBranch(true);
   if (focusId) $(`[data-field="${focusId}"]`)?.focus({preventScroll:true});
   if (selectedActor) $('#actor-select')?.focus({preventScroll:true});
@@ -2286,6 +2288,8 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if(type==='point')return pointSeat(b.dataset.id);
+  if(type==='jump')return jumpPanel(b.dataset.id);
   if(type==='learn')return teach(0);
   score.unlock();
   if(type.startsWith('reel-')){
@@ -2578,4 +2582,44 @@ function teach(step){
  }).join('');
  dialog.innerHTML='<div class="panel-head"><span>初入军营 · '+chapter+' / 7</span><button class="small secondary" data-lesson="hint">'+(teachHints?'关闭':'开启')+'提示</button><button class="small secondary" data-lesson="exit">'+(step===9?'完成教学':'跳过')+'</button></div><progress max="10" value="'+(step+1)+'"></progress><h2>'+title+'</h2><div class="training-table">'+seats+'</div><p>'+body+'</p><output></output>'+(target?'<strong>↑ '+label+'</strong>':'<button class="primary wide" data-lesson="next">'+label+'</button>')+'<small>教学演练 · 固定剧情，不计战绩</small>';
  if(!dialog.open)dialog.showModal();
+}
+
+function canPoint(p){return !!state.you&&p.alive&&!['ended','lobby','reading'].includes(state.phase)}
+function commandBar(){
+ if(!state.you||['reading','lobby','ended'].includes(state.phase))return '';
+ const links=[['.board-panel','席位'],['.private-panel','密令'],['#action-panel',voting()?'投票':'行动'],['.statement','发言'],['.diplomacy','盟约'],['.speeches','军议'],['.ledger','票簿']];
+ return '<nav class="war-dock" aria-label="军议快捷栏">'+links.filter(([key])=>inCouncil()||!['.statement','.diplomacy','.speeches'].includes(key)).map(([key,title])=>'<button data-action="jump" data-id="'+key+'">'+title+'</button>').join('')+'<button data-action="book">军情簿</button></nav>';
+}
+function jumpPanel(key){
+ const el=$(key);
+ if(!el)return toast('此阶段暂无该项操作');
+ el.scrollIntoView({block:'center',behavior:reducedMotion.matches?'instant':'smooth'});
+ el.classList.add('point-lit');setTimeout(()=>el.classList.remove('point-lit'),1200);
+}
+function pointSeat(id){
+ const seat=person(id);if(!canPoint(seat)||state.timerPausedAt)return;
+ $('#point-menu')?.remove();
+ const menu=document.createElement('dialog');menu.id='point-menu';
+ const me=id===state.you.id,options=[];
+ const field=k=>$('[data-field="'+k+'"]');
+ const legal=k=>field(k)&&[...field(k).options].some(o=>o.value===id);
+ const add=(k,label)=>options.push('<button class="secondary" data-pick="'+k+'">'+label+'</button>');
+ for(const [k,label] of Object.entries({voteTarget:'选为投票目标',target1:'技能 · 第一目标',target2:'技能 · 第二目标',attackTarget:'夜袭目标',orderTarget:'军令状点名'}))if(legal(k))add(k,label);
+ if(!me&&state.phase==='discussion'){
+   if(field('intent')){add('accuse','质疑');add('protect','声援')}
+   if(field('pactKind')){add('vouch','担保');add('ally','邀约结盟')}
+ }
+ if(!me)add('mark','私密标记');
+ menu.innerHTML='<div class="panel-head"><h2>'+esc(heroName(id))+' · '+seat.seat+' 号席</h2><button class="secondary small" data-pick="close">返回</button></div><p>'+esc(getHero(seat.heroId).text)+'</p><div class="pick-list">'+options.join('')+'</div><small>选择目标后请在行动栏确认。</small>';
+ menu.onclick=e=>{
+  const k=e.target.closest('[data-pick]')?.dataset.pick;if(!k)return;menu.close();
+  if(k==='close')return;
+  if(k==='mark')return $('[data-action="cycle-note"][data-id="'+id+'"]')?.click()||undefined;
+  const f=currentForm();let dest='#action-panel';
+  if(['accuse','protect'].includes(k)){f.intent=k;f.speakTarget=id;dest='.statement'}
+  else if(['vouch','ally'].includes(k)){f.pactKind=k;f.pactPeer=k==='ally'?id:'';f.pactTarget=k==='vouch'?id:'';dest='.diplomacy'}
+  else if(legal(k))f[k]=id;
+  renderGame();jumpPanel(dest);
+ };
+ document.body.append(menu);menu.showModal();
 }
