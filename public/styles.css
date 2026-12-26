@@ -959,3 +959,4 @@
 @media(max-width:440px){.war-fields{grid-template-columns:1fr 1fr}.war-fields label:first-child{grid-column:1/-1}.war-game .button-row{flex-wrap:wrap}}
 .temper-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px;color:#ddc398}.temper-grid span{padding:6px 2px;background:#171719;text-align:center;border:1px solid #b7986040}
 .debate-link{display:block;border-left:2px solid #b89a58;margin:5px 0;padding:3px 7px;color:#cfb887;background:#251f1866;overflow-wrap:anywhere}
+.pact-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:8px 0}.pact-form select{min-width:0;width:100%}.parchment{padding:9px 12px;margin:6px 0;border:1px solid #967442;background:linear-gradient(90deg,#dec599,#f3deb5,#d4b884);color:#372311;line-height:1.65}.parchment b{color:#783621}.parchment.broken{color:#84201e}.parchment .ask{color:#fff;background:#50281f}

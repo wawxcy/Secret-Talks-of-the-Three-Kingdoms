@@ -602,6 +602,7 @@ function recap(room, votes) {
 }
 function finalizeExile(room, replacement = null) {
   const record = room.lastVote;
+  if(room.council?.pacts?.length)record.pacts=auditPacts(room,record);
   if (record.candidate) {
     const candidate = getPlayer(room, record.candidate);
     const player = replacement || candidate;
@@ -858,7 +859,7 @@ function rememberCouncil(room) {
   const evidence = [];
   const reports = new Map();
   for (const s of lines) {
-    if (s.kind !== 'discussion') continue;
+    if (s.kind !== 'discussion' || s.intent==='pact'||room.council.pacts?.some(p=>p.id===s.respondsTo)) continue;
     if (s.move === 'press' || s.intent === 'rally') reports.set(s.actor, s);
     if (s.stance < 0 && s.target !== s.actor) reports.set(s.actor, s);
   }
@@ -882,6 +883,7 @@ function rememberCouncil(room) {
     evidence.push({actor, broken, fact:broken ? fact : ''});
   }
   room.councilHistory ??= [];
+  for(const r of vote.pacts||[])if(!r.exempt)evidence.push(r);
   room.councilHistory.push({day:room.day, lines, evidence});
 }
 
@@ -1530,6 +1532,48 @@ function argue({point,side,round,speaker,subject,self,focus}){
    :side<0?(self?'多谢作证，诸位也请另找旁证。':'眼下我愿暂信他一回。'):'单凭这句话，还断不了阵营。';
  return t.reply+opening[round-1]+detail+words;
 }
+const TREATIES={ally:'请求结盟',joint:'联合指控',vouch:'公开担保',turn:'策反试探'};
+function answerPact(room,pact,player,accept){
+ ensure(room.phase==='discussion' && player.alive && player.id===pact?.peer && pact.status==='pending' && typeof accept==='boolean','这份邀约已失效或不属于你');
+ pact.status=accept?'sealed':'refused';
+ const positive=pact.kind==='joint'||pact.kind==='turn';
+ room.council.speeches.push({id:uid(),actor:player.id,day:room.day,kind:'discussion',target:pact.target,respondsTo:pact.id,
+   stance:accept?(positive?1:-1):0,text:accept?TEMPER[player.heroId].reply+(positive?'我同意首投':'此轮我不会投')+heroTitle(room,pact.target)+'。':'我不接这份约，容我自行判断。'});
+}
+function propose(room,player,{kind,peer,target}){
+ ensure(room.phase==='discussion'&&player.alive&&!player.simulated&&typeof kind==='string'&&Object.hasOwn(TREATIES,kind),'仅军议时可提议');
+ const c=room.council, list=c.pacts??=[];
+ ensure(!list.some(x=>x.actor===player.id)&&turnsUsed(c.speeches,player.id)<3,'每日可提议一次，需保留发言次数');
+ const person=getPlayer(room,target),single=kind==='vouch',partner=single?null:getPlayer(room,peer);
+ ensure(person.alive&&person!==player&&(single||partner.alive&&partner!==person&&partner!==player),'请指定不同的存活武将');
+ const positive=kind==='joint'||kind==='turn';
+ ensure(!positive||!c.duel||c.duel.includes(target),'请从搦战对象中选择');
+ const pact={id:uid(),kind,actor:player.id,peer:partner?.id||null,target,status:single?'sealed':'pending'};
+ list.push(pact);
+ const name=heroTitle(room,target);
+ c.speeches.push({id:pact.id,day:room.day,actor:player.id,target,kind:'discussion',intent:'pact',stance:positive?1:-1,
+   text:TREATIES[kind]+' · '+(single?'我为'+name+'担保，首投不投他。':heroTitle(room,peer)+'，'+({ally:'你我共保',joint:'请同我首投',turn:'请改变立场，随我改投'}[kind])+name+'，意下如何？')});
+ if(!partner?.simulated)return;
+ const scores=botSuspicion(room,partner),risk=disposition(partner.heroId,partner.faction);
+ const worth=(positive?1:-1)*(scores.get(target)||0)-(scores.get(player.id)||0)*0.45;
+ const bluff=partner.faction==='spy' && randomInt(100)<risk.deceit*12;
+ answerPact(room,pact,partner,bluff||worth>=(kind==='turn'?12:6)-risk.trust*3);
+}
+function auditPacts(room,vote){
+ const results=[];
+ for(const pact of room.council?.pacts||[]){
+   if(pact.status!=='sealed')continue;
+   const positive=['joint','turn'].includes(pact.kind);
+   for(const actor of [pact.actor,pact.peer].filter(Boolean)){
+     const ballot=vote.ballots.find(b=>b.voter===actor);
+     const exempt=!ballot||vote.forced?.includes(actor)||positive&&vote.duel&&!vote.duel.includes(pact.target);
+     const broken=!exempt && (ballot.originalTarget===pact.target)!==positive;
+     const fact=heroTitle(room,actor)+' · '+TREATIES[pact.kind]+'（'+heroTitle(room,pact.target)+'）'+(exempt?'免评':broken?'背约':'守约');
+     results.push({id:pact.id,actor,broken,exempt:!!exempt,fact});
+   }
+ }
+ return results;
+}
 function debate(room,player,{id,move}){
  const prompts={back:['我支持这番话，请诸位再看原文。',-1],press:['我质疑这番话。敢拿你的票向作证吗？',1],audit:['请旁人对照票簿，这番话能否成立？',0]};
  ensure(room.phase==='discussion' && player.alive && !player.simulated,'仅存活玩家可参与军议');
@@ -1852,6 +1896,11 @@ function smartVote(room, bot, options) {
     if(plan.mode==='wait' && living(room).length<=5)scores.set(plan.target,scores.get(plan.target)+12*weight);
     if(plan.mode==='cover')scores.set(plan.target,-240);
   }
+  if(room.phase==='voting')for(const pact of room.council.pacts||[]){
+    if(pact.status!=='sealed'||pact.peer!==bot.id||!scores.has(pact.target)||Math.abs(base.get(pact.target))>=90)continue;
+    const sign=['joint','turn'].includes(pact.kind)?1:-1;
+    scores.set(pact.target,scores.get(pact.target)+sign*(bot.faction==='spy'?4:12+trait.trust*4));
+  }
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
   const best = Math.max(...nonSelf.map(id => scores.get(id)));
@@ -2080,6 +2129,8 @@ function performAction(room, auth, data) {
       break;
     case 'question': return questionBot(room, seat(), data.speechId, data.move);
     case 'suspect': return submitSuspicion(room,seat(),data.target);
+    case 'propose':return propose(room,seat(),data);
+    case 'answerPact':return answerPact(room,room.council?.pacts?.find(x=>x.id===data.id),seat(),data.accept);
     case 'debate':return debate(room,seat(),data);
     case 'confront':return confront(room,seat(),data);
     case 'speak': return speak(room, seat(), data);
@@ -2251,6 +2302,7 @@ function serialize(room, auth) {
       doubleVoter: council.doubleVoter, doubleId: council.doubleId ?? null,
       duel: council.duel, duelId: council.duelId ?? null,
       diaochanId: council.diaochanId ?? null, rescueId: council.rescueId ?? null, tallyId: council.tallyId ?? null,
+      pacts:council.pacts||[],
       speeches: (council.speeches || []).map(publicSpeech),
       floor: room.phase === 'discussion' ? council.floor ?? null : null,
       tied: council.tied || [], speaker: council.speaker || null
@@ -2263,7 +2315,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

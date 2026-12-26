@@ -979,6 +979,19 @@ const intentions = {accuse:'指控', defend:'辩解', protect:'保人', rally:'�
 function myTurns() {
   return state.council.speeches.filter(s => s.askedBy === state.you.id || (s.intent && s.actor === state.you.id));
 }
+const treatyNames={ally:'请求结盟 · 共同保护',joint:'联合指控 · 同投一人',vouch:'公开担保 · 不投此人',turn:'策反试探 · 劝人改投'};
+function treaties(){
+ if(state.phase!=='discussion')return '';
+ const me=state.you?.id, can=person(me)?.alive&&!state.timerPausedAt;
+ const pacts=state.council.pacts||[],f=currentForm(),kind=f.pactKind||'ally';
+ const entries=pacts.map(x=>'<div class="parchment '+x.status+'"><b>'+esc(heroName(x.actor))+'</b>'+(x.peer?' 邀 '+esc(heroName(x.peer)):'')+' · '+treatyNames[x.kind].split(' · ')[0]+' · '+esc(heroName(x.target))+
+ (can&&x.status==='pending'&&x.peer===me?'<div class="moves"><button class="ask" data-action="seal" data-id="'+esc(x.id)+'">应允</button><button class="ask" data-action="refuse" data-id="'+esc(x.id)+'">婉拒</button></div>':' <b>'+({sealed:'已立约',refused:'谢绝',pending:'待答复'})[x.status]+'</b>')+'</div>').join('');
+ const ids=alive().map(p=>p.id).filter(id=>id!==me);
+ const form=can&&myTurns().length<3&&!pacts.some(x=>x.actor===me)?'<div class="pact-form"><select aria-label="提议" data-field="pactKind">'+Object.entries(treatyNames).map(([k,v])=>'<option value="'+k+'" '+(k===kind?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
+ (kind==='vouch'?'':'<select aria-label="邀请谁" data-field="pactPeer">'+optionList(ids,f.pactPeer,'邀请谁')+'</select>')+
+ '<select aria-label="针对谁" data-field="pactTarget">'+optionList(ids,f.pactTarget,'针对谁')+'</select><button class="secondary" data-action="propose">公开提议</button></div><small>每日一约，占一次发言。应允免费，首投可反悔，锁票后核对。</small>':'';
+ return entries||form?'<section class="panel diplomacy"><div class="panel-head"><h2>合纵连横</h2><span class="tag">公开盟约</span></div>'+entries+form+'</section>':'';
+}
 function speakPanel() {
   if (state.phase !== 'discussion' || !state.you || !person(state.you.id)?.alive) return '';
   const turns = myTurns();
@@ -1825,6 +1838,7 @@ function votingResult() {
     </div>
     <div class="ledger-result-bar"><p class="ledger-result">${outcome()}</p>${replayLiu}${vote.executed ? '<span class="exile-seal">放逐</span>' : ''}</div>
     ${totals(vote, '首投')}
+    ${(vote.pacts||[]).map(r=>'<p class="parchment '+(r.broken?'broken':'')+'">'+esc(r.fact)+'</p>').join('')}
     ${changed ? `<div class="ledger-adjustment"><span>${changed}</span>${replayDiao}</div>` : ''}
     ${runoff ? totals(runoff, '加投') : ''}
     <table class="vote-table" aria-label="第 ${esc(vote.day)} 日公开选票">
@@ -2018,7 +2032,7 @@ function renderGame() {
   const boardPanel = `<section class="panel board-panel ${circle?'round-panel':''}"><div class="panel-head"><div><h2>${circle?'帐前军议':'群雄席位'}</h2><div class="tiny muted">${lobby ? state.auto ? '全员准备后自动发牌' : '八人准备就绪后，由主持人发牌' : circle ? '按席位顺时针落座 · 金框为当前发言人' : winner ? '终局亮牌 · 全部阵营已公开' : '武将公开 · 生者藏阵营 · 出局亮身份'}</div></div><div class="board-tools">${noteToggle}${councilTools()}<span class="tag">${lobby ? '静候会盟' : '八将一席'}</span></div></div>${circle ? councilTable() : `<div class="board">${board()}</div>`}</section>`;
   const main = lobby && state.training && state.smartBots ? trainingPanel() + boardPanel
     : winner && state.recap ? recapPanel() + votingResult() + boardPanel
-    : inCouncil() ? boardPanel + speakPanel() + actionPanel() + speechesPanel() + ordersPanel() + votingResult()
+    : inCouncil() ? boardPanel + treaties() + speakPanel() + actionPanel() + speechesPanel() + ordersPanel() + votingResult()
     : actionPanel() + speechesPanel() + (activeDuel() || quickDuel() ? boardPanel + ordersPanel() : ordersPanel() + boardPanel) + votingResult();
   const mood = lobby ? 'lobby' : phase === 'ended' ? 'ended' : ['night','reading'].includes(phase) ? 'night' : ['voting','diaochan','balance','revote','rescue'].includes(phase) ? 'vote' : 'day';
   const moodBadge = mood === 'night' ? '<span class="mood-pill night">烛火营帐 · 夜</span>' : mood === 'day' ? '<span class="mood-pill day">八将议事 · 昼</span>' : mood === 'vote' ? '<span class="mood-pill vote">锁票决断</span>' : '';
@@ -2103,13 +2117,18 @@ document.addEventListener('change', event => {
   f[key] = el.type === 'checkbox' ? el.checked : el.value;
   if (key === 'orderKind' && !orderTargets(f.orderKind, actor().id).includes(f.orderTarget)) f.orderTarget = '';
   if (key === 'intent') f.speakTarget = '';
-  if (['useSkill','orderKind','orderTarget','intent','speakTarget'].includes(key)) renderGame();
+  if (['useSkill','orderKind','orderTarget','intent','speakTarget','pactKind'].includes(key)) renderGame();
 });
 document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
   score.unlock();
+  if(type==='propose'&&!busy){
+    const f=currentForm();
+    return act({type,kind:f.pactKind||'ally',target:f.pactTarget,peer:f.pactPeer},roomClient.step(state),'已公开提议');
+  }
+  if(['seal','refuse'].includes(type)&&!busy)return act({type:'answerPact',id:b.dataset.id,accept:type==='seal'},roomClient.step(state),'已答复');
   if(type==='debate'&&!busy)return act({type,id:b.dataset.id,move:b.dataset.move},roomClient.step(state),'请诸位议一议');
   if(type==='cite-open'){
     const {kind,id,day,actor}=b.dataset;

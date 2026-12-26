@@ -47,3 +47,26 @@ test('舌战三轮有原文、被问者和旁证者，拒绝假证、重复与�
  assert.equal(lines.length,10);assert.equal(lines.at(-1).round,3);
  assert.deepEqual(lines,view(6).council.speeches.slice(1));assert(!JSON.stringify(lines).includes('stance'));
 });
+test('四种盟约允许拒绝、背约和强制改投免评',()=>{
+ for(const kind of ['ally','joint','turn','vouch']){
+ const {room,p,act,view}=table();room.phase='discussion';
+ const peer=p[3].id,target=p[4].id;
+ act(2,'propose',{kind,peer,target});const id=view(0).council.pacts[0].id;
+ assert.throws(()=>act(2,'propose',{kind,peer,target}));
+ assert.throws(()=>act(0,'answerPact',{id,accept:true}));
+ if(kind!=='vouch')act(3,'answerPact',{id,accept:true});
+ assert.throws(()=>act(3,'answerPact',{id,accept:true}));
+ const positive=['turn','joint'].includes(kind);
+ const vote={ballots:[{voter:p[2].id,originalTarget:positive?null:target},{voter:peer,originalTarget:positive?target:null}]};
+ const audit=g.auditPacts(room,vote);assert(audit[0].broken);if(audit[1])assert(!audit[1].broken);
+ assert(g.auditPacts(room,{...vote,forced:[p[2].id]})[0].exempt);
+ if(positive)assert(g.auditPacts(room,{...vote,duel:[p[0].id,peer]})[0].exempt);
+ }
+});
+test('盟约拒绝不绑定，陪练自动回应，原始票不被写入',()=>{
+ const {room,p,act,view}=table();room.phase='discussion';p[5].simulated=true;
+ const send=(i,j)=>act(i,'propose',{kind:'joint',peer:p[j].id,target:p[7].id});
+ send(0,1);act(1,'answerPact',{id:room.council.pacts[0].id,accept:false});send(2,5);
+ assert.equal(view(3).council.pacts[0].status,'refused');assert.notEqual(view(1).council.pacts[1].status,'pending');
+ assert.deepEqual(room.council.votes,{});assert.throws(()=>send(6,7));
+});
