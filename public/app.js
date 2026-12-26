@@ -1631,6 +1631,7 @@ function medalPanel(){
     Object.entries(medals).map(([key,[name,rule]])=>'<div><b class="'+(claimed.has(key)?'gold':'muted')+'">'+(claimed.has(key)?'已达成':'未达成')+' · '+name+'</b><small>'+rule+'</small></div>').join('')+'</details>';
 }
 function logCareer(prev, next) {
+  if(next.branching)return;
   if (next.isHost || !next.you || !next.dealId || next.phase === 'lobby') return;
   const finished = next.phase === 'ended';
   if (!finished && prev?.dealId === next.dealId && prev.phase !== 'ended') return;
@@ -2270,7 +2271,7 @@ function autoGuide() {
     buttons += `<button class="secondary small" data-action="timer">${paused ? '继续计时' : '暂停计时'}</button>`;
     if (paused) buttons += '<button class="secondary small" data-action="timer-restart">重新计时</button>';
   }
-  if (owner && phase === 'ended') buttons = '<button class="primary small" data-action="reset">保留席位，再开一局</button>';
+  if (owner && phase === 'ended'&&!state.branching) buttons = '<button class="primary small" data-action="reset">保留席位，再开一局</button>';
   return `<section class="auto-guide${paused ? ' paused' : ''}" aria-label="自动主持"><div class="guide-line"><b>自动主持</b>${state.smartBots && state.players.some(p => p.simulated) ? '<span class="tag ai-badge">智能推理 AI</span>' : ''}<span>${line}</span></div>${buttons ? `<div class="guide-tools">${buttons}</div>` : ''}</section>`;
 }
 function logsPanel() {
@@ -2359,7 +2360,7 @@ function renderGame() {
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
     <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
-    ${result}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
+    ${result}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
@@ -2595,6 +2596,7 @@ document.addEventListener('click', async event => {
     case 'mission':
       return send({type:'practiceSettings', difficulty:type === 'level' ? b.dataset.id : state.training.difficulty,
         mission:type === 'mission' ? b.dataset.id : state.training.mission});
+    case 'rewind':return send({type,index:Number(b.dataset.index)});
     case 'kits':return send({type,on:!state.kits});
     case 'events':return send({type,mode:b.dataset.mode,keys:Array.from(document.querySelectorAll('.omen-pool input:checked'),e=>e.value)},'已调整玩法');
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
@@ -3035,4 +3037,17 @@ function kitPanel(a,p){
  const form=Array.from({length:count},(_,n)=>'<select class="kit-choice" aria-label="锦囊目标'+(n+1)+'">'+optionList(ids,'',key==='press'?(n?'被评价者':'请谁表态'):'选择第'+(n+1)+'席')+'</select>').join('');
  return (ask?'<div class="notice">借刀杀人 · 对'+heroName(ask.ids[1])+'的态度<div class="button-row">'+['信任','保留','怀疑'].map((t,i)=>'<button data-action="cardAnswer" data-n="'+(i-1)+'">'+t+'</button>').join('')+'</div></div>':'')+
  (spent?'<p class="tiny">锦囊已于第 '+spent+' 日使用</p>':'<details class="kit"><summary>拆开本席锦囊</summary><b>'+title+'</b><p>'+text+'</p>'+(key==='ward'?'自动生效':form+'<button data-action="card">发动'+title+'</button>')+'</details>');
+}
+
+function rewindPanel(){
+ const o=state.origin;
+ if(!o||!solo)return '';
+ const side=s=>s==='ally'?'盟军':'内应';
+ const history=a=>a.map(x=>'第'+x.day+'日 '+(x.executed?heroName(x.executed)+'出局':'无人出局')).join(' · ');
+ const done=state.phase==='ended';
+ return '<section class="panel rewind"><h3>'+(state.branching?'重演中 · 独立于原局':'时光回溯')+'</h3>'+
+ (state.branching?'<button data-action="rewind" data-index="-1">返回原局</button>':'')+
+ (done?'<p>原局 · '+side(o.winner)+'胜 · '+history(o.votes)+'</p>'+
+ (state.branching?'<p>重演 · '+side(state.winner)+'胜 · '+history(state.voteHistory)+'</p>':'')+
+ '<details><summary>选择重演节点</summary><p>从这里重新决策。后续陪练会重新行动，重演不计战绩、星级或成就。</p><div class="button-row">'+o.nodes.map((x,i)=>'<button data-action="rewind" data-index="'+i+'">第'+x.day+'日 · '+esc(x.name)+'</button>').join('')+'</div></details>':'<small> 不计正式战绩</small>')+'</section>';
 }

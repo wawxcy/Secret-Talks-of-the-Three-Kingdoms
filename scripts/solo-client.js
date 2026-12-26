@@ -4,6 +4,30 @@
 const roomClient = (() => {
   const key = `miyi.solo.${VERSION}:${location.pathname}`;
   let room = null, active = false;
+  let frames=[],original=null;
+  const decision={night:'入夜',discussion:'军议',voting:'首投',revote:'加投',rescue:'共患难',diaochan:'离间',balance:'制衡',bequest:'遗计'};
+  function timeline(){
+    if(!room.practice||!room.auto)return {};
+    const past=original||room;
+    if(past.phase!=='ended')return {};
+    return {branching:!!original,origin:{winner:past.winner,days:past.day,
+      votes:game.voteHistory(past).map(v=>({day:v.day,executed:v.executed})),
+      nodes:frames.map(f=>({day:f.day,name:decision[f.phase]}))}};
+  }
+  function rewind(value,index){
+    if(!room.practice||!room.auto||room.phase!=='ended'&&!original)throw demoOnly();
+    const back=index===-1;
+    if(back?!original:!Number.isInteger(index)||!frames[index])throw demoOnly();
+    const next=structuredClone(back?original:frames[index]);
+    if(!back){
+      original??=room;
+      next.phaseStartedAt=Date.now();next.timerPausedMs=0;next.timerPausedAt=null;
+      next.dealId=original.dealId+'-fork-'+room.version;
+    }else original=null;
+    next.version=room.version;
+    commit(next);
+    return read(value);
+  }
   const demoOnly = () => new game.GameError('离线试玩仅支持单人练习和主持演示。', 403);
   const seat = () => game.creatorSeat(room);
   const matches = value => !!room && value?.code === room.code && value.token === seat().token;
@@ -21,16 +45,22 @@ const roomClient = (() => {
     const who = authorize(value);
     if (room.auto && game.tick(room)) commit(room);
     const view = game.serialize(room, who);
-    return structuredClone({...view, remote: false});
+    return structuredClone({...view,...timeline(), remote: false});
   }
   function commit(next) {
     next.version++;
     next.updatedAt = Date.now();
     room = next;
+    if(next.phase==='lobby'||next.phase==='reading')frames=[];
+    if(next.practice&&!original&&decision[next.phase]&&frames.at(-1)?.stepId!==next.stepId){
+      const f=structuredClone(next);
+      frames.push(f);
+    }
     save();
   }
   function begin(fresh) {
     fresh.code = 'DEMO' + Array.from(crypto.getRandomValues(new Uint8Array(2)), n => String(2 + n % 8)).join('');
+    frames=[];original=null;
     room = fresh;
     active = false;
     save();
@@ -38,7 +68,7 @@ const roomClient = (() => {
   }
   function save() {
     try {
-      if (room) sessionStorage.setItem(key, JSON.stringify({room, active}));
+      if (room) sessionStorage.setItem(key, JSON.stringify({room, active, frames, original}));
       else sessionStorage.removeItem(key);
     } catch {
       // Keep playing in memory. A stale snapshot must not replace the current game on reload.
@@ -49,6 +79,8 @@ const roomClient = (() => {
     const previous = JSON.parse(sessionStorage.getItem(key));
     if (soloTable(previous?.room) && /^[A-Z2-9]{6}$/.test(previous.room.code)) {
       room = previous.room;
+      frames=(previous.frames||[]).filter(f=>soloTable(f)&&f.code===room.code&&decision[f.phase]);
+      original=previous.original?.phase==='ended'&&previous.original.code===room.code&&soloTable(previous.original)?previous.original:null;
       authorize(seat());
       active = previous.active === true;
     }
@@ -85,6 +117,11 @@ const roomClient = (() => {
     step: ({gameNo, day, phase, stepId}) => ({gameNo, day, phase, stepId}),
     async action(value, data, expected) {
       authorize(value);
+      if(data.type==='rewind'){
+        if(expected?.stepId!==room.stepId)throw new game.GameError('节点已经变更',409);
+        return rewind(value,data.index);
+      }
+      if(original&&data.type==='reset')throw new game.GameError('请先返回原局');
       // Commit after validation, as the HTTP service does. Neither drafts nor failed actions mutate the room.
       const next = structuredClone(room);
       const who = game.authenticate(next, value.token);
@@ -93,7 +130,7 @@ const roomClient = (() => {
       if (!soloTable(next)) throw demoOnly();
       if (!result.skip) commit(next);
       if (result.late) throw new game.GameError('倒计时已结束，请核对当前阶段再操作', 409);
-      return structuredClone({...game.serialize(room, authorize(value)), remote: false});
+      return structuredClone({...game.serialize(room, authorize(value)),...timeline(), remote: false});
     }
   };
 })();

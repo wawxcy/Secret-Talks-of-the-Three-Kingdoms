@@ -121,3 +121,36 @@ test('离线自动练习只恢复房主自己的玩家席，暂停后继续，�
   assert.equal(voting.phase, 'voting');
   assert.equal(reload().read(seat).version, voting.version);
 });
+
+test('重演替换决策、刷新和返回均隔离原局',async()=>{
+ const count=Number(process.env.REWIND_COUNT||2);
+ const {reload,elapse}=await tab();
+ let client=reload();
+ const seat=await client.createAuto('推演',true);client.remember(seat);
+ let v=client.read(seat);
+ const act=async(type,d={})=>v=await client.action(seat,{type,...d},client.step(v));
+ await act('ready',{ready:true});await act('readCard');
+ await assert.rejects(act('rewind',{index:0}));
+ async function finish(){
+  for(let i=0;i<100&&v.phase!=='ended';i++){
+   const me=v.you,alive=v.players.filter(p=>p.alive),here=alive.some(p=>p.id===me.id);
+   if(v.phase==='night'&&here){
+     if(me.faction==='spy')await act('attack',{attackTarget:alive.find(p=>!me.wolfTeam.includes(p.id)).id,executor:me.id,expectedAttackRevision:me.attackRevision});
+     await act('night',{useSkill:false});
+   }
+   if(['voting','revote'].includes(v.phase)&&here)await act('vote',{target:(v.phase==='revote'?v.council.tied:v.council.duel||alive.map(p=>p.id))[0]});
+   elapse(v.duration+3);v=client.read(seat);
+  }
+  assert.equal(v.phase,'ended');
+ }
+ await finish();
+ const initial=JSON.stringify(v.voteHistory),id=v.dealId;
+ await assert.rejects(act('rewind',{index:999}));
+ for(let i=0;i<count;i++){
+  await act('rewind',{index:i%v.origin.nodes.length});assert(v.branching);
+  assert.notEqual(v.dealId,id);assert.equal(v.winner,null);
+  if(i===0){client=reload();v=client.read(seat);assert(v.branching);await finish();assert(v.branching)}
+  await act('rewind',{index:-1});
+  assert.equal(v.dealId,id);assert.equal(JSON.stringify(v.voteHistory),initial);assert(!v.branching);
+ }
+});
