@@ -407,3 +407,28 @@ test('暂停开关封锁页面及全部游戏接口且不访问数据库，关�
   const restored = await worker.fetch(new Request('https://miyi.test/api/info'), {SERVICE_PAUSED: 'false'}, {});
   assert.equal(restored.status, 200);
 });
+
+test('有口令的远程桌区分观战和玩家，撤销观战令立即失效',async t=>{
+ const f=fixture(t),password='专用测试令';
+ const host=(await f.call('/api/rooms','POST',{hostName:'主持',password,requestId:id()})).data;
+ const route='/api/rooms/'+host.code;
+ const view=async token=>f.call(route,'GET',null,token);
+ const s=(await view(host.token)).data;
+ assert(s.locked);assert(!JSON.stringify(s).includes(password));
+ const send=(token,type,data={})=>f.call(route+'/action','POST',{requestId:id(),expected:progress(s),type,...data},token);
+ const join=(pw,spectator)=>f.call(route+'/join','POST',{name:'宾客',requestId:id(),password:pw,spectator,inviteKey:s.inviteKey});
+ assert.equal((await join('错误口令',false)).status,403);
+ assert.equal((await join(password,true)).status,403);
+ const options={talk:90,vote:35,watch:true,level:'normal',effects:'short'};
+ assert.equal((await send(host.token,'configure',{options})).status,200);
+ const watch=(await join(password,true)).data;
+ assert.equal(watch.kind,'spectator');
+ const v=(await view(watch.token)).data;
+ assert.equal(v.players.length,0);assert.equal(v.inviteKey,undefined);assert.equal(v.host,null);assert.equal(v.you,null);
+ assert.equal((await send(watch.token,'ready',{ready:true})).status,403);
+ const guest=(await join(password,false)).data;
+ assert.equal((await send(guest.token,'depart')).data.departed,true);
+ assert.equal((await view(guest.token)).status,401);
+ assert.equal((await send(host.token,'configure',{options:{...options,watch:false}})).status,200);
+ assert.equal((await view(watch.token)).status,401);
+});

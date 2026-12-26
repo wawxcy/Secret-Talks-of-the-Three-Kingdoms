@@ -1,0 +1,208 @@
+[
+  {
+    "mode": "classic",
+    "games": 250000,
+    "wins": 117888,
+    "replays": 591727,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 15949,
+      "turn": 4207,
+      "vouch": 21721,
+      "joint": 79664,
+      "accepted": 37956,
+      "kept": 49597,
+      "broken": 4176
+    },
+    "percent": 47.16
+  },
+  {
+    "mode": "random",
+    "games": 250000,
+    "wins": 120196,
+    "replays": 589658,
+    "rosters": 301,
+    "diplomacy": {
+      "ally": 14427,
+      "turn": 4916,
+      "vouch": 19702,
+      "joint": 83515,
+      "accepted": 36477,
+      "kept": 48620,
+      "broken": 4332
+    },
+    "percent": 48.08
+  },
+  {
+    "mode": "draft",
+    "games": 250000,
+    "wins": 118358,
+    "replays": 589831,
+    "rosters": 495,
+    "diplomacy": {
+      "ally": 15297,
+      "turn": 4778,
+      "vouch": 20637,
+      "joint": 83694,
+      "accepted": 37956,
+      "kept": 50610,
+      "broken": 4343
+    },
+    "percent": 47.34
+  },
+  {
+    "mode": "all",
+    "games": 250000,
+    "wins": 118463,
+    "replays": 589271,
+    "rosters": 495,
+    "diplomacy": {
+      "ally": 15256,
+      "turn": 4851,
+      "vouch": 20205,
+      "joint": 83443,
+      "accepted": 37456,
+      "kept": 49966,
+      "broken": 4375
+    },
+    "percent": 47.39
+  },
+  {
+    "mode": "guo+liu+lv+sun+zhang+zhao+zhou+zhuge",
+    "games": 9000,
+    "wins": 4328,
+    "replays": 21284,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 441,
+      "turn": 155,
+      "vouch": 578,
+      "joint": 3174,
+      "accepted": 1167,
+      "kept": 1606,
+      "broken": 134
+    },
+    "percent": 48.09
+  },
+  {
+    "mode": "diao+guan+guo+sun+zhang+zhao+zhou+zhuge",
+    "games": 9000,
+    "wins": 4419,
+    "replays": 21328,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 652,
+      "turn": 179,
+      "vouch": 832,
+      "joint": 3206,
+      "accepted": 1464,
+      "kept": 1926,
+      "broken": 170
+    },
+    "percent": 49.1
+  },
+  {
+    "mode": "cao+guo+liu+lv+sima+sun+zhao+zhou",
+    "games": 9000,
+    "wins": 4103,
+    "replays": 21117,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 444,
+      "turn": 166,
+      "vouch": 542,
+      "joint": 2891,
+      "accepted": 1134,
+      "kept": 1569,
+      "broken": 145
+    },
+    "percent": 45.59
+  },
+  {
+    "mode": "diao+guan+liu+lv+sima+sun+zhang+zhou",
+    "games": 9000,
+    "wins": 3641,
+    "replays": 20898,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 538,
+      "turn": 173,
+      "vouch": 722,
+      "joint": 3019,
+      "accepted": 1309,
+      "kept": 1707,
+      "broken": 173
+    },
+    "percent": 40.46
+  },
+  {
+    "mode": "cao+guo+sima+sun+zhang+zhao+zhou+zhuge",
+    "games": 9000,
+    "wins": 4815,
+    "replays": 21221,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 442,
+      "turn": 172,
+      "vouch": 565,
+      "joint": 3025,
+      "accepted": 1162,
+      "kept": 1639,
+      "broken": 120
+    },
+    "percent": 53.5
+  },
+  {
+    "mode": "weak2",
+    "lineup": "cao+guo+liu+lv+sima+sun+zhao+zhou",
+    "games": 50000,
+    "wins": 23029,
+    "replays": 117148,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 2353,
+      "turn": 943,
+      "vouch": 3127,
+      "joint": 16261,
+      "accepted": 6549,
+      "kept": 8969,
+      "broken": 922
+    },
+    "percent": 46.06
+  },
+  {
+    "mode": "weak3",
+    "lineup": "diao+guan+liu+lv+sima+sun+zhang+zhou",
+    "games": 50000,
+    "wins": 20717,
+    "replays": 115834,
+    "rosters": 1,
+    "diplomacy": {
+      "ally": 3120,
+      "turn": 873,
+      "vouch": 4081,
+      "joint": 17003,
+      "accepted": 7258,
+      "kept": 9426,
+      "broken": 911
+    },
+    "percent": 41.43
+  },
+  {
+    "mode": "diplomacy",
+    "games": 10000,
+    "wins": 4802,
+    "replays": 23642,
+    "rosters": 495,
+    "diplomacy": {
+      "ally": 636,
+      "turn": 179,
+      "vouch": 837,
+      "joint": 3286,
+      "accepted": 1510,
+      "kept": 1977,
+      "broken": 186
+    },
+    "percent": 48.02
+  }
+]

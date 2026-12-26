@@ -17,13 +17,13 @@ function random(seed) {
   };
 }
 
-function play(index, stats) {
+function play(index, stats, multiplayer) {
   let now = 1800000000000;
   const engine = {exports: {}}, roll = random(index ^ 0x501);
   const rng = {randomInt: random(index), randomBytes: crypto.randomBytes};
   loadEngine(engine, name => name === 'node:crypto' ? rng : require(name), {now: () => now});
   const game = engine.exports;
-  const humans = [1, 2, 4, 8][(index - 1) % 4];
+  const humans = multiplayer ? [2,4,8][(index-1)%3] : [1, 2, 4, 8][(index - 1) % 4];
   let room = game.createAutoRoom('玩家1', humans === 1);
   const owner = room.players[0];
   const auth = p => game.authenticate(room, p.token);
@@ -221,13 +221,13 @@ function play(index, stats) {
   check(2);
 }
 
-function simulate(count = 100, start = 1) {
+function simulate(count = 100, start = 1, multiplayer = false) {
   assert([count, start, count + start].every(n => Number.isSafeInteger(n) && n > 0), '局数和起始局号须为正整数');
   const stats = {ally: 0, spy: 0, nights: 0, pauses: 0, nightWaits: 0, teamWaits: 0, voteWaits: 0, runoffs: 0};
   for (let index = start; index < start + count; index++) {
-    try { play(index, stats); }
+    try { play(index, stats, multiplayer); }
     catch (error) {
-      console.error(`第 ${index} 局失败，重放请运行 node test/simulate-auto.cjs 1 ${index}`);
+      console.error(`第 ${index} 局失败，重放请运行 node test/simulate-auto.cjs 1 ${index}${multiplayer?" 1":""}`);
       throw error;
     }
   }

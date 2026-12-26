@@ -28,7 +28,7 @@ for (const file of [
   'public/faces1.webp',
   'public/faces2.webp',
   ...['overture','day','night','vote','ally','spy'].map(key=>'public/audio/score/'+key+'.mp3'),
-  'game.cjs', 'public/app.js', 'public/client.js', 'public/styles.css', 'public/index.html', 'public/lubu.webp',
+  'game.cjs', 'public/app.js', 'public/client.js', 'public/qr.js', 'public/styles.css', 'public/index.html', 'public/lubu.webp',
   'public/heroes/zhao.webp','public/audio/voices/zhao.mp3',
   'public/heroes/zhou.webp','public/audio/voices/zhou.mp3',
   'public/heroes/guo.webp','public/audio/voices/guo.mp3',

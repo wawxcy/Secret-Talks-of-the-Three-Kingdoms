@@ -1001,3 +1001,9 @@
 .room-options,.watch,#meeting-setup{padding:18px;overflow-wrap:anywhere}.room-options button,.scan{margin:5px 5px 5px 0}.scan summary{cursor:pointer;color:var(--gold)}.watch{width:min(95%,740px);margin:3vh auto}#meeting-setup{width:min(94vw,400px);max-height:90dvh;overflow:auto;background:#1b1714;color:#ebd8ad;border:1px solid #967549}#meeting-setup form{display:grid;gap:9px}
 
 .profile{margin:12px 0;padding:12px;background:#ae874413;border:1px solid #a8804744}.profile summary,.profile button{margin:6px 0;cursor:pointer}.rank-line{display:flex;gap:12px;align-items:center;border-bottom:1px solid #97754a40;padding:9px 0}.master-rank{flex:1;min-width:0;font-size:13px;color:var(--honor,#dfc596)}.master-rank progress{display:block;width:100%;accent-color:var(--honor,#c9a46c);height:7px;margin:6px 0}.tier0{--honor:#b59c79}.tier1{--honor:#91c099}.tier2{--honor:#78b7d6}.tier3{--honor:#d4a0df}.tier4{--honor:#ffd26d}.ring-seat.self .honor-ring{outline:2px solid var(--honor);outline-offset:2px;box-shadow:0 0 15px var(--honor)}
+
+/* Keep transient notices clear of the fixed controls on small screens. */
+body:has(.war-dock) #toast{top:max(12px,env(safe-area-inset-top));bottom:auto;width:max-content;max-width:min(88vw,480px);padding:9px 14px}
+html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+.ring-seat.self .honor-ring{outline-offset:-3px;box-shadow:inset 0 0 14px var(--honor)}
+@media(max-width:480px){.war-dock button{min-height:36px;font-size:12px;padding-inline:3px}.watch{padding:14px}.rank-line button{padding:6px;font-size:12px}.scan svg{max-width:100%}}

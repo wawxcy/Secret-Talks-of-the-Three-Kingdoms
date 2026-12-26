@@ -2166,7 +2166,7 @@ function joinHint() {
 function invitePanel() {
   if (!canInvite() || state.phase !== 'lobby' || allDemo()) return '';
   return `<section class="panel invite-panel"><div class="panel-head"><h2>邀群雄入席</h2><span class="room-code">${state.code}</span></div>
-    <p class="section-caption">${joinHint()}</p>${invitations().map((url,i) => `${qrCode(url)}<div class="invite-row"><div class="network-links">${esc(url)}</div><button class="small" data-action="copy-invite" data-index="${i}">复制邀请</button></div>`).join('')}</section>`;
+    <p class="section-caption">${state.locked?'请另行告知朋友本桌临时口令。':''}${joinHint()}</p>${invitations().map((url,i) => `${qrCode(url)}<div class="invite-row"><div class="network-links">${esc(url)}</div><button class="small" data-action="copy-invite" data-index="${i}">复制邀请</button></div>`).join('')}</section>`;
 }
 async function copyInvite(i) {
   const text = `三国密议 · 会盟令 ${state.code}\n${invitations()[i]}\n${joinHint()}`;
@@ -2349,6 +2349,12 @@ function renderGame() {
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel():''}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
+  if(state.options?.ordered&&phase==='discussion'){
+    const id=state.council?.floor;
+    if(id&&state.you&&state.you.id!==id)for(const b of root.querySelectorAll('[data-action="speak"],[data-action="propose"],[data-action="question"],[data-action="debate"],[data-action="cite-send"]')){
+      b.disabled=true;b.title='当前由'+heroName(id)+'发言';
+    }
+  }
   if(winner && state.recap)updateBranch(true);
   if (focusId) $(`[data-field="${focusId}"]`)?.focus({preventScroll:true});
   if (selectedActor) $('#actor-select')?.focus({preventScroll:true});
@@ -2811,12 +2817,19 @@ function showDispatch(){
   w.innerHTML=muted.includes(state.you?.id)?'主持人已禁言本席。':!modes.length?'当前仅可阅读。':'<div class="selection-row"><select id="mail-channel" aria-label="频道">'+modes.map(k=>'<option value="'+k+'">'+channelName[k]+'</option>').join('')+'</select><select id="mail-to" aria-label="提及">'+optionList(state.players.map(p=>p.id),'','@ 武将')+'</select></div><div class="moves">'+['抱拳 · 在下愿闻其详。','拍案 · 此言荒谬！','怀疑 · 阁下所言疑点颇多。','赞同 · 正合我意。','催促 · 军情紧急！','挑衅 · 敢当面对质吗？'].map(t=>'<button class="ask" data-quick="'+t+'">'+t.split(' ')[0]+'</button>').join('')+'</div><button class="text-button" id="mail-reply"></button><textarea id="mail-body" maxlength="160" placeholder="每封最多 160 字，间隔 1.5 秒"></textarea><button class="primary wide" id="mail-send">发出</button>';
   if($('#mail-channel'))$('#mail-channel').onchange=()=>{d.dataset.ref='';$('#mail-reply').textContent='';$('#mail-body').value=''};
  }
+ const send=$('#mail-send');
+ if(send){
+  const waiting=state.options?.ordered&&state.phase==='discussion'&&person(state.you?.id)?.alive&&state.council?.floor!==state.you?.id;
+  send.disabled=!!waiting;
+  send.textContent=waiting?'等候发言 · 当前为'+heroName(state.council.floor):'发出';
+ }
  const box=d.querySelector('.mail-list');
+ const pinned=box.scrollHeight-box.clientHeight-box.scrollTop<36;
  box.innerHTML=messages.filter(m=>!silenced.has(m.actor)).map(m=>'<article><small>第'+m.day+'日 · '+channelName[m.channel]+'</small><p><b>'+esc(heroName(m.actor))+'</b> '+(m.mention?'@'+esc(heroName(m.mention))+' ':'')+esc(m.text)+'</p>'+(m.quote?'<small>引 '+esc(heroName(m.quote.actor))+'「'+esc(m.quote.text)+'」</small>':'')+(modes.includes(m.channel)&&$('#mail-channel')?'<button class="text-button" data-quote="'+m.id+'">引用</button>':'')+'</article>').join('')||'<p>暂无来信</p>';
  $('#mail-controls').innerHTML=state.players.filter(p=>p.id!==state.you?.id).map(p=>'<p>'+esc(heroName(p.id))+' <button class="secondary small" data-hide="'+p.id+'">'+(silenced.has(p.id)?'取消屏蔽':'屏蔽')+'</button>'+(isOwner()||isHost()?'<button class="secondary small" data-mute="'+p.id+'">'+(muted.includes(p.id)?'解除禁言':'禁言')+'</button>':'')+'</p>').join('');
  seenDispatch=messages.at(-1)?.id;
  const trigger=$('[data-action=dispatch]');if(trigger)trigger.textContent='传书';
- if(!d.open)d.showModal();box.scrollTop=box.scrollHeight;
+ if(!d.open)d.showModal();if(pinned)box.scrollTop=box.scrollHeight;
 }
 
 function qrCode(url){
@@ -2851,7 +2864,7 @@ function setupRoom(){
   return '<label class="field">'+title+'<select name="'+key+'">'+values.map((x,i)=>'<option value="'+x+'" '+(x===o[key]?'selected':'')+'>'+labels[i]+'</option>').join('')+'</select></label>';
  }
  const flag=(k,title)=>'<label><input type="checkbox" name="'+k+'" '+(o[k]?'checked':'')+'> '+title+'</label>';
- d.innerHTML='<h2>本桌约定</h2><form>'+pick('talk','军议秒数',[30,60,90,120,180])+pick('vote','投票秒数',[20,35,60])+pick('level','陪练难度',['easy','normal','hard'],['入门','标准','困难'])+pick('effects','演出',['full','short','off'],['完整','精简','关闭'])+flag('watch','允许持令者只读观战')+flag('ordered','按席位平分军议时间')+(state.auto?flag('proxy','离线 60 秒后临时代管'):'')+'<p class="tiny">保存后真人需重新准备。</p><button class="primary">保存设置</button><button type="button">取消</button></form>';
+ d.innerHTML='<h2>本桌约定</h2><form>'+pick('talk','军议秒数',[30,60,90,120,180])+pick('vote','投票秒数',[20,35,60])+pick('level','陪练难度',['easy','normal','hard'],['入门','标准','困难'])+pick('effects','演出',['full','short','off'],['完整','精简','关闭'])+flag('watch','允许持令者只读观战')+flag('ordered','按存活席位平分军议时间')+(state.auto?flag('proxy','离线 60 秒后临时代管'):'')+'<p class="tiny">保存后真人需重新准备。</p><button class="primary">保存设置</button><button type="button">取消</button></form>';
  d.querySelector('[type=button]').onclick=()=>d.close();
  d.onclose=()=>d.remove();
  d.querySelector('form').onsubmit=async e=>{
