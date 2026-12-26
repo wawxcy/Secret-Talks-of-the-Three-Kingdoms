@@ -81,3 +81,27 @@ for(const [mission,id] of Object.entries({hulao:'lv',guandu:'cao',chibi:'zhou',w
  r.phase='ended';r.winner='spy';assert.equal(g.campaignScore(r).stars,0);send('reset');send('ready',{ready:true});assert.deepEqual(r.players.map(x=>x.heroId),roster);
  });
 }
+test('战术记录仅在终局复盘公开，私有分数不会随发言发送',()=>{
+ const {room,p,view}=table();
+ room.council.review=[{day:1,plan:'sacrifice',actor:p[0].id,focus:p[1].id,assess:[[p[2].id,7,8]]}];
+ room.phase='discussion';
+ assert(!JSON.stringify(view(4)).includes('sacrifice'));room.phase='ended';room.winner='ally';
+ assert.equal(view(4).recap.tactics[0].plan,'sacrifice');
+});
+test('全技能推演拒绝未结束的对局',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const play=vm.compileFunction(fs.readFileSync(require.resolve('../public/replay.js'),'utf8')+'\nreturn replayBattle;')();
+ assert.throws(()=>play({phase:'discussion'},{fork:{day:1}}),/终局/);
+});
+test('终局核对观星、鹰视和遗计谎报，排除转述与引用',()=>{
+ const src=require('node:fs').readFileSync(require.resolve('../public/app.js'),'utf8');
+ const check=require('node:vm').compileFunction(src.slice(src.indexOf('function misleadingReports('),src.indexOf('function afterAction('))+';return misleadingReports')();
+ const {p}=table();p.forEach(a=>a.simulated=true);
+ const [a,b,c,d]=p.map(a=>a.id);
+ const n={day:1,executor:b,skills:[{actor:c,targets:[a,b]},{actor:d,targets:[b]}]};
+ const lines=[{actor:c,text:'我昨夜观星，甲和乙阵营不同。'},{actor:d,text:'我用鹰视盯了乙，昨夜他没有行动。'},
+ {actor:a,target:b,text:'我收到一封遗计密信。乙是盟军。'}];
+ const events=[{day:1,kind:'guo',checked:b,recipient:a}];
+ assert.equal(check(n,lines,p,events).length,3);
+ assert.deepEqual(check(n,lines.map(l=>({...l,citation:{}})),p,events),[]);
+});

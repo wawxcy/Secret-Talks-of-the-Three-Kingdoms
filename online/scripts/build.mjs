@@ -9,6 +9,7 @@ const assets = {};
 for (const [route, file, mime] of [
   ['/', 'index.html', 'text/html'],
   ['/client.js', 'client.js', 'text/javascript'],
+  ['/replay.js','replay.js','text/javascript'],
   ['/app.js', 'app.js', 'text/javascript'],
   ['/styles.css', 'styles.css', 'text/css']
 ]) {

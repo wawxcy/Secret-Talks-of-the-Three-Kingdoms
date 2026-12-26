@@ -63,8 +63,18 @@ test('智能演示席绝不泄露 botMemory，且司马懿查出白天将暗杀�
   send(r, 0, 'fastForward');
   assert.equal(r.phase, 'voting');
   assert.equal(r.council.votes[simaId], r.players[0].id);
-  // 7号内应貂蝉绝不投同伴 0号曹操
-  assert.notEqual(r.council.votes[r.players[7].id], r.players[0].id);
+  // 曹操被多席点名时允许牺牲同伴。另设无压力的对照回合，检查正常掩护。
+  const diao=r.players[7],cao=r.players[0];
+  if(r.council.votes[diao.id]===cao.id){
+    assert.equal(g.spyPlan(r,diao)?.mode,'sacrifice');
+    assert.equal(r.council.review.find(t=>t.actor===diao.id).focus,cao.id);
+  }
+  r.council.speeches=[];r.declarations=[];r.council.votes={};
+  assert.notEqual(g.spyPlan(r,diao)?.mode,'sacrifice');
+  const human=r.players[0];
+  // Re-enter the voting phase through the same action with a quiet table.
+  r.phase='discussion';send(r,0,'fastForward');
+  assert.notEqual(r.council.votes[diao.id],human.id);
 });
 
 test('智能演示席刘备在同伴濒临放逐时可发动共患难，貂蝉窗口可主动发动离间', t => {
@@ -114,6 +124,8 @@ test('V0.7 夜间四将私密消息携带结构化元数据，关羽不提前获
     p.faction = (i === 0 || i === 7) ? 'spy' : 'ally';
   });
   send(r, 0, 'readCard');
+  // 本用例要在刘备和诸葛亮间平票，排除吕布临时搦战改变候选名单。
+  r.players[6].skillUsed=true;
   // 安排夜间四将各自行动：诸葛亮(2)观星(0,1)，司马懿(3)鹰视(0)，关羽(4)守义(6)，张飞(5)断喝(2)
   r.night.skills = {
     [r.players[2].id]: {targets: [r.players[0].id, r.players[1].id]},

@@ -368,7 +368,7 @@ function disposition(id,faction){
  return {style,trust:spy?Math.max(1,trust-1):trust,vigilance,attack,risk,grudge,deceit:spy?deceit:0};
 }
 function intelWeight(room,bot,add) {
-  if(room.players.some(p=>p.heroId==='zhuge'))return;
+  const hasSeer=room.players.some(p=>p.heroId==='zhuge');
   const seen=new Set();
   for(const s of room.council?.speeches||[]){
     if(!s.stance||seen.has(s.actor)||s.actor===bot.id||earlierConflict(room,s.actor))continue;
@@ -382,7 +382,7 @@ function intelWeight(room,bot,add) {
   }
   // A living non-night hero surviving the usual attacks is only weak circumstantial evidence.
   for(const p of living(room)){
-    if(room.day>1 && ['guan','sima','cao'].includes(p.heroId))add(p.id,Math.min(21,9*(room.day-1)));
+    if(room.day>1 && ['guan','sima','cao','zhuge'].includes(p.heroId))add(p.id,Math.min(25,(hasSeer?7:11)*(room.day-1)));
   }
 }
 function setLineup(room,mode,ids) {
@@ -633,7 +633,8 @@ function recap(room, votes) {
     const actual = acted ? 'acted' : 'idle';
     return {...claim, actual, match: actual === kind};
   });
-  return {nights, verdicts, extraEvents:room.extraEvents || []};
+  const tactics=(room.councilHistory||[]).flatMap(h=>h.review||[]).concat(room.council?.review||[]);
+  return {nights, verdicts,tactics,extraEvents:room.extraEvents || []};
 }
 function finalizeExile(room, replacement = null) {
   const record = room.lastVote;
@@ -919,7 +920,7 @@ function rememberCouncil(room) {
   }
   room.councilHistory ??= [];
   for(const r of vote.pacts||[])if(!r.exempt)evidence.push(r);
-  room.councilHistory.push({day:room.day, lines, evidence});
+  room.councilHistory.push({day:room.day, lines, evidence, review:room.council.review||[]});
 }
 
 function weighComparison(room, bot, line, add) {
@@ -935,7 +936,7 @@ function weighComparison(room, bot, line, add) {
     const contradicted = earlierConflict(room,reporter.id);
     const corroborated = room.declarations.some(d => d.actor !== reporter.id && d.target === (a ? pair[1] : pair[0])
       && d.kind === (suspect ? 'spy' : 'ally'));
-    const weight = !reporter.alive ? 60 : contradicted ? 4 : corroborated ? 25 : 12;
+    const weight = !reporter.alive ? 72 : contradicted ? 4 : corroborated ? 40 : 26;
     add(a ? pair[1] : pair[0], suspect ? weight : -weight * 0.6);
   }
 }
@@ -1892,7 +1893,8 @@ function smartVote(room, bot, options) {
     if (!s.askedBy || !['support','doubt'].includes(s.move)) continue;
     statements.push({actor:s.askedBy,target:s.actor,stance:s.move==='doubt'?1:-1});
   }
-  const base = personalityChoice(room, bot, botSuspicion(room,bot), statements);
+  const prior=botSuspicion(room,bot);
+  const base = personalityChoice(room, bot, prior, statements);
   if (room.difficulty === 'hard') {
     // A public attempt to lead a vote draws scrutiny, especially if a prior target flipped ally.
     for (const line of statements) {
@@ -1936,12 +1938,24 @@ function smartVote(room, bot, options) {
     const sign=['joint','turn'].includes(pact.kind)?1:-1;
     scores.set(pact.target,scores.get(pact.target)+sign*(bot.faction==='spy'?4:12+trait.trust*4));
   }
+  // A private, conclusive read overrides public pressure. A promise cannot outweigh a known ally.
+  if(bot.faction==='ally'){
+    for(const m of room.botMemory?.[bot.id]||[]){
+      if(m.skill==='guo'&&scores.has(m.target))scores.set(m.target,m.spy?500:-500);
+      if(m.skill==='guan'&&m.saved&&scores.has(m.target))scores.set(m.target,-500);
+      if(m.skill==='sima'&&m.acted&&scores.has(m.target)&&heroOf(room,getPlayer(room,m.target)).timing!=='night')scores.set(m.target,500);
+    }
+  }
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
   const best = Math.max(...nonSelf.map(id => scores.get(id)));
   const margin = room.difficulty === 'hard' ? 0 : bot.faction === 'spy' && room.difficulty === 'easy' ? 36 : 2+trait.risk;
   const tied = nonSelf.filter(id => scores.get(id) >= best - margin);
-  return tied[randomInt(tied.length)];
+  const chosen=tied[randomInt(tied.length)];
+  // Private until recap. Store one compact assessment per voting seat and round.
+  (room.council.review??=[]).push({day:room.day,actor:bot.id,round:room.phase,chosen,plan:plan?.mode,
+    focus:plan?.target,assess:[...prior].map(([id,n])=>[id,n,scores.get(id)])});
+  return chosen;
 }
 function smartWindow(room) {
   if (room.phase === 'diaochan') {

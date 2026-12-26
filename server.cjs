@@ -14,6 +14,7 @@ const routes = {
   '/faces2.webp':['faces2.webp','image/webp'],
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
+  '/replay.js': ['replay.js','text/javascript; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/lubu.webp': ['lubu.webp', 'image/webp'],

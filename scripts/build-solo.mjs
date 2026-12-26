@@ -34,6 +34,17 @@ const score = Object.fromEntries(await Promise.all(['overture','day','night','vo
 const voiceData = binData.slice(heroAssets.length);
 const voiceAssets = Object.fromEntries(voiceKeys.map((key, i) => [key, `data:audio/mpeg;base64,${voiceData[i]}`]));
 const {version} = JSON.parse(manifest);
+// Separate deterministic decision stream for counterfactual games. No live room ever uses it.
+const replaySource=await read('scripts/continue.js');
+const replayEngine=webEngine(rules.split('module.exports=')[0]+replaySource+'\nmodule.exports={continueAfterVote};')
+  .replace(/function randomInt\(max\) \{[\s\S]*?\n\}/,()=>`function randomInt(max){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*max)}`);
+if(!replayEngine.includes('return {continueAfterVote}'))throw Error('校验推演引擎导出');
+const replayScript='// Generated from game.cjs and scripts/continue.js by build-solo.mjs\nfunction replayBattle(view,branch){let seed=4901+branch.fork.day;const sim='+replayEngine+';return sim.continueAfterVote(view,branch)}\n';
+for(const file of ['public/replay.js','online/public/replay.js']){
+  if(process.argv.includes('--check')){
+    if((await read(file)).replaceAll('\r\n','\n')!==replayScript.replaceAll('\r\n','\n'))throw Error('请重新构建推演脚本');
+  }else await writeFile(new URL(file,root),replayScript);
+}
 const script = `(() => {
 'use strict';
 const VERSION = ${JSON.stringify(version)};
@@ -41,6 +52,7 @@ const VOICE_ASSETS = ${JSON.stringify(voiceAssets)};
 const SCORE_ASSETS = ${JSON.stringify(score)};
 const game = ${webEngine(rules)};
 ${adapter}
+${replayScript}
 ${app}
 })();`;
 
@@ -59,7 +71,7 @@ const page = template
   .replace(/<title>[^<]*<\/title>/, '<title>三国密议 单人试玩</title>')
   .replace(/<link\b[^>]*rel="preload"[^>]*>/g, '')
   .replace(/<link\b[^>]*href="\/styles\.css"[^>]*>/, () => `<meta http-equiv="Content-Security-Policy" content="${policy}">\n<style>${styles}</style>`)
-  .replace(/<script\b[^>]*src="\/(?:client|app)\.js"[^>]*><\/script>/g, '')
+  .replace(/[ \t]*<script\b[^>]*src="\/(?:client|app|replay)\.js"[^>]*><\/script>/g, '')
   .replace('</body>', () => `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`);
 if (!page.includes(policy) || !page.includes('<script>') || /<(?:script|link|img)\b[^>]*\b(?:src|href)=["'](?!data:)/i.test(page)) {
   throw Error('入口模板已变化，请核对样式与脚本是否已全部内嵌');

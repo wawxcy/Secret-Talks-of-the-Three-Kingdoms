@@ -28,6 +28,7 @@ const game = engine.exports;
 const levels = ['easy', 'normal', 'hard'];
 const app=readFileSync(require.resolve('../public/app.js'),'utf8');
 const replay=compileFunction(app.slice(app.indexOf('function branchResult('),app.indexOf('function branchPanel('))+'\nreturn branchResult;')();
+const playFork=process.argv[5]==='fork'?compileFunction(readFileSync(require.resolve('../public/replay.js'),'utf8')+'\nreturn replayBattle;')():null;
 const stats = {
   levels:Object.fromEntries(levels.map(id => [id,{games:0,ally:0,player:0,passed:0,playerSpy:0,spyWins:0,earlyDeath:0}])),
   heroes:Object.fromEntries(game.ALL_HEROES.map(h => [h.id,{ally:0,spy:0,allyWins:0,spyWins:0,
@@ -126,6 +127,12 @@ function play(index) {
         if (!me.skillUsed && me.heroId === 'cao') send('skill');
         // Freeze a copy before speaking. Start both ballots at exactly the same RNG position.
         const silent = structuredClone(room);
+        if(!mission&&index%4===0){
+          const line=v.council.speeches.find(l=>l.actor!==me.id&&v.players.some(p=>p.id===l.actor&&p.alive));
+          if(line)send('debate',{id:line.id,move:['audit','press','back'][index%3]});
+          const peer=ranked.find(id=>id!==preferred);
+          if(preferred&&peer)send('propose',{kind:'joint',peer,target:preferred});
+        }
         send('speak',{intent:'rally',target:preferred});
         stats.talks++;
         const before = seed;
@@ -178,6 +185,21 @@ function play(index) {
     assert.deepEqual(calc.first,vote.counts);
     assert.deepEqual(calc.recast,vote.revote?.counts||{});
     assert.equal(calc.executed,vote.executed);
+    if(playFork){
+      const copy=JSON.stringify(end);
+      for(const round of vote.revote?['first','runoff']:['first']){
+        const chosen=(round==='first'?vote:vote.revote).ballots[0].voter;
+        const alt=replay(end,vote.day,{round,voter:chosen,target:null});
+        const result=playFork(end,alt);
+        assert.deepEqual(result,playFork(end,alt));
+        assert.equal(JSON.stringify(end),copy);
+        assert(['ally','spy'].includes(result.winner));
+        const skills=result.steps.flatMap(s=>s.actions||[]);
+        assert.equal(new Set(skills).size,skills.length);
+        stats.forks=(stats.forks||0)+1;
+        for(const hero of skills)(stats.fired??={})[hero]=(stats.fired[hero]||0)+1;
+      }
+    }
     stats.replays++;
   }
   const firstNight = end.recap.nights[0];
