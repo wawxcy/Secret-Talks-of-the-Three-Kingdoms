@@ -30,6 +30,7 @@ const app=readFileSync(require.resolve('../public/app.js'),'utf8');
 const replay=compileFunction(app.slice(app.indexOf('function branchResult('),app.indexOf('function branchPanel('))+'\nreturn branchResult;')();
 const playFork=process.argv[5]==='fork'?compileFunction(readFileSync(require.resolve('../public/replay.js'),'utf8')+'\nreturn replayBattle;')():null;
 const stats = {
+  diplomacy:{ally:0,turn:0,vouch:0,joint:0,accepted:0,kept:0,broken:0},
   levels:Object.fromEntries(levels.map(id => [id,{games:0,ally:0,player:0,passed:0,playerSpy:0,spyWins:0,earlyDeath:0}])),
   heroes:Object.fromEntries(game.ALL_HEROES.map(h => [h.id,{ally:0,spy:0,allyWins:0,spyWins:0,
     uses:0, hits:0, firstNight:0, firstExile:0}])),
@@ -162,6 +163,19 @@ function play(index) {
     assert.equal(game.tick(room),true,'timer ' + index + ' ' + v.phase);
   }
   const end = view();
+  for(const v of end.voteHistory){
+    const lines=room.councilHistory.find(d=>d.day===v.day)?.lines||[];
+    for(const l of lines.filter(l=>l.intent==='pact'&&l.actor!==owner.id)){
+      const kind={'公开担保':'vouch','联合指控':'joint','策反试探':'turn','请求结盟':'ally'}[l.text.split(' · ')[0]];
+      assert(kind);stats.diplomacy[kind]++;
+      const signed=(v.pacts||[]).filter(r=>r.id===l.id);
+      if(signed.length)stats.diplomacy.accepted++;
+      for(const r of signed.filter(r=>!r.exempt)){
+        assert(v.ballots.some(b=>b.voter===r.actor));
+        stats.diplomacy[r.broken?'broken':'kept']++;
+      }
+    }
+  }
   assert.ok(['spy','ally'].includes(end.winner));
   level.games++;
   if (end.winner === 'ally') level.ally++;

@@ -57,7 +57,11 @@ function play(index, stats) {
       if (room.phase === 'discussion') {
         for (const s of view().council.speeches) {
           assert.equal(s.kind, 'discussion');
-          assert.deepEqual(Object.keys(s).sort(), ['actor','day','id','kind','target','text']);
+          const keys=['actor','day','id','kind','target','text'];
+          const proposal=view().council.pacts.find(p=>p.id===s.id||p.id===s.respondsTo);
+          if(proposal?.id===s.id){assert.equal(s.intent,'pact');assert.equal(s.actor,proposal.actor);keys.push('intent')}
+          else if(proposal){assert.equal(s.actor,proposal.peer);keys.push('respondsTo')}
+          assert.deepEqual(Object.keys(s).sort(),keys.sort());
           stats.speech[room.players.find(p => p.id === s.actor).faction]++;
         }
         if (room.council.doubleVoter) stats.doubleVotes++;

@@ -1,6 +1,6 @@
 {
   "name": "sanguo-miyi-mvp",
-  "version": "0.14.4",
+  "version": "0.14.5",
   "private": true,
   "description": "三国密议 · 八将围桌军议、连续质询、分轨配乐、终局评功与个人战绩",
   "scripts": {

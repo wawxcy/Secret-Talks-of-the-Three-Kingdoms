@@ -1240,6 +1240,21 @@ function botSuspicion(room, bot) {
     }
   }
 
+  // 线索稀少时复核已亮身份内应的旧票。防止倒钩，二次同投不叠加。
+  if(!room.players.some(p=>p.heroId==='zhuge')){
+    const checked=new Set();
+    for(const v of votes){
+      const ballots=(v.revote||v).ballots;
+      for(const b of ballots){
+        if(!b.finalTarget||!scores.has(b.finalTarget)||!deadById.has(b.voter)||deadById.get(b.voter).faction!=='spy'||checked.has(b.finalTarget))continue;
+        checked.add(b.finalTarget);add(b.finalTarget,-25);
+      }
+    }
+    for(const p of others){
+      const exposed=(room.councilHistory||[]).flatMap(d=>d.lines).find(s=>s.actor===p.id&&s.stance<0&&deadById.get(s.target)?.faction==='spy');
+      if(exposed)add(p.id,14);
+    }
+  }
   // 已公开的违约可以质疑，强制改投或未投不计。
   for (const d of room.declarations || []) {
     if (!['vote','abstain'].includes(d.kind)) continue;
@@ -1251,7 +1266,11 @@ function botSuspicion(room, bot) {
   }
   // 公开军令状线索
   for (const d of room.declarations || []) {
-    if (deadById.get(d.actor)?.faction === 'spy') continue;
+    if (deadById.get(d.actor)?.faction === 'spy') {
+      if(d.kind==='ally')add(d.target,14);
+      if(d.kind==='spy')add(d.target,-12);
+      continue;
+    }
     const deadTarget = d.target ? deadById.get(d.target) : null;
     if (deadTarget && scores.has(d.actor)) {
       if (d.kind === 'spy') add(d.actor, deadTarget.faction === 'spy' ? -32 : 18);
@@ -1409,6 +1428,7 @@ function smartDiscussion(room) {
   }
   if (entries.length) declare(room, entries);
   smartSpeeches(room);
+  initiative(room,bots);
   // The challenged ally decides for himself. A public invitation can also come from another ally.
   const bait=room.council.speeches.find(s=>s.lure && s.actor!==lv?.id && s.target!==lv?.id);
   if(bait && lv && !lv.skillUsed && !room.council.duel && botSuspicion(room,lv).get(bait.target)>=0 && randomInt(100)<45)
@@ -1510,7 +1530,13 @@ function smartSpeeches(room) {
     const voted = ballot?.finalTarget && getPlayer(room, ballot.finalTarget);
     const order = room.declarations.find(d => d.actor === target && d.kind === 'spy' && !getPlayer(room,d.target).alive);
     let text;
-    if (disputed && !challenged) {
+    const previous=(record?.revote||record)?.ballots.find(b=>b.voter===bot.id)?.finalTarget;
+    const old=previous&&getPlayer(room,previous);
+    if(!challenged&&old&&!old.alive&&old.faction==='ally'&&randomInt(100)<55){
+      text='昨天我错投了'+title(old.id)+'，这笔账我认。今天我想先核对'+n+'的说法。';
+    }else if(!challenged&&old?.alive&&previous!==target&&scores.get(previous)<scores.get(target)-12){
+      text='昨天我投了'+title(previous)+'，今天我改看'+n+'。请诸位把两人的票放在一起看。';
+    }else if (disputed && !challenged) {
       text = earlierConflict(room, disputed) + '既然改了主意，可否说说缘由？';
     } else if (challenged) {
       text = `${title(challenged.actor)}，你的怀疑有何凭据？我更想听听${n}的说法。`;
@@ -1539,7 +1565,9 @@ function smartSpeeches(room) {
       continue;
     }
     if (!text) text = `我想听${n}说说。${TEMPER[bot.heroId].ask}`;
-    if (speeches.some(s=>s.text.endsWith(text))) text = openings.pop()(n);
+    const repeated=room.councilHistory?.at(-1)?.lines.some(s=>s.actor===bot.id&&s.text.endsWith(text));
+    if (repeated&&speeches.length>=2&&Math.abs(scores.get(target))<8)break;
+    if (repeated||speeches.some(s=>s.text.endsWith(text))) text = openings.pop()(n);
     say(bot, {target, text, stance:1});
   }
 }
@@ -1640,8 +1668,41 @@ function answerPact(room,pact,player,accept){
  room.council.speeches.push({id:uid(),actor:player.id,day:room.day,kind:'discussion',target:pact.target,respondsTo:pact.id,
    stance:accept?(positive?1:-1):0,text:accept?TEMPER[player.heroId].reply+(positive?'我同意首投':'此轮我不会投')+heroTitle(room,pact.target)+'。':'我不接这份约，容我自行判断。'});
 }
-function propose(room,player,{kind,peer,target}){
- ensure(room.phase==='discussion'&&player.alive&&!player.simulated&&typeof kind==='string'&&Object.hasOwn(TREATIES,kind),'仅军议时可提议');
+// An initiative uses only the speaker's own suspicion and the public ledger.
+function initiative(room,bots){
+ const c=room.council,live=living(room);
+ if(c.pacts?.length||live.length<3||room.mission||room.options?.ordered)return;
+ const prior=voteHistory(room).at(-1);
+ const last=prior?.revote||prior;
+ const previous=room.councilHistory?.at(-1)?.lines||[];
+ const available=shuffle(bots.filter(b=>!c.speeches.some(s=>s.actor===b.id)&&!previous.some(s=>s.actor===b.id&&s.intent==='pact')));
+ for(const b of available){
+  const t=disposition(b.heroId,b.faction);
+  if(randomInt(100)>(prior?15:5)+t.attack*3+t.trust*2)continue;
+  const scores=botSuspicion(room,b);
+  const ids=[...scores.keys()].filter(id=>!c.duel||c.duel.includes(id));
+  if(!ids.length)continue;
+  const high=pickByScore(ids,scores),low=pickByScore(ids,scores,false);
+  const protect=low!==high&&scores.get(low)<0&&(t.trust>=t.attack||randomInt(100)<36);
+  const target=protect?low:high;
+  const peers=live.filter(p=>p!==b&&p.id!==target);
+  const dissent=peers.filter(p=>last?.ballots.some(v=>v.voter===p.id&&v.finalTarget&&v.finalTarget!==target&&getPlayer(room,v.finalTarget)?.alive));
+  const turn=!protect&&dissent.length&&t.attack+t.deceit>=4&&randomInt(100)<60;
+  const group=turn?dissent:peers;
+  const peer=group.find(p=>!p.simulated&&randomInt(100)<60)||group.slice().sort((a,b)=>scores.get(a.id)-scores.get(b.id))[0];
+  const kind=protect?(randomInt(100)<50?'ally':'vouch'):turn?'turn':'joint';
+  if(!prior&&c.speeches.length>=2&&kind!=='vouch'&&peer.simulated)return;
+  if(!prior&&c.speeches.length>=3){
+   const tail=c.speeches.at(-1);
+   if(tail.source||tail.lure)return;
+   c.speeches.pop();
+  }
+  propose(room,b,{kind,peer:peer.id,target},true);
+  return;
+ }
+}
+function propose(room,player,{kind,peer,target},internal=false){
+ ensure(room.phase==='discussion'&&player.alive&&(!player.simulated||internal)&&typeof kind==='string'&&Object.hasOwn(TREATIES,kind),'仅军议时可提议');
  const c=room.council, list=c.pacts??=[];
  ensure(!list.some(x=>x.actor===player.id)&&turnsUsed(c.speeches,player.id)<3,'每日可提议一次，需保留发言次数');
  const person=getPlayer(room,target),single=kind==='vouch',partner=single?null:getPlayer(room,peer);
@@ -1998,9 +2059,13 @@ function smartVote(room, bot, options) {
     if(plan.mode==='cover')scores.set(plan.target,-240);
   }
   if(room.phase==='voting')for(const pact of room.council.pacts||[]){
-    if(pact.status!=='sealed'||pact.peer!==bot.id||!scores.has(pact.target)||Math.abs(base.get(pact.target))>=90)continue;
+    if(pact.status!=='sealed'||(pact.peer!==bot.id&&pact.actor!==bot.id)||!scores.has(pact.target)||Math.abs(base.get(pact.target))>=90)continue;
     const sign=['joint','turn'].includes(pact.kind)?1:-1;
-    scores.set(pact.target,scores.get(pact.target)+sign*(bot.faction==='spy'?4:12+trait.trust*4));
+    const past=voteHistory(room).flatMap(v=>v.pacts||[]);
+    const partner=pact.actor===bot.id?pact.peer:pact.actor;
+    const unreliable=past.some(r=>partner&&r.actor===partner&&r.broken);
+    const weight=bot.faction==='spy' ? Math.max(0,9-trait.deceit*2) : (unreliable?4:12+trait.trust*4);
+    scores.set(pact.target,scores.get(pact.target)+sign*weight);
   }
   // A private, conclusive read overrides public pressure. A promise cannot outweigh a known ally.
   if(bot.faction==='ally'){
@@ -2484,7 +2549,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

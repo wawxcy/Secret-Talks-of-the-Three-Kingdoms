@@ -50,3 +50,17 @@ test('顺序发言、观战保密与掉线接管再回席',()=>{
  assert(p[0].proxy);const vote=r.council.votes[p[0].id];assert(vote);
  g.presence(r,g.authenticate(r,p[0].token));assert(!p[0].simulated);assert.equal(r.council.votes[p[0].id],vote);
 });
+
+test('主动邀约只由陪练发起，不与自己订约，玩家能拒绝',()=>{
+ const {r,p,act,see}=table();r.phase='discussion';r.day=2;r.council={speeches:[],votes:{}};
+ p[3].simulated=true;
+ for(let n=0;n<150&&!r.council.pacts?.length;n++)g.initiative(r,[p[3]]);
+ const pact=see(4).council.pacts[0];assert.equal(pact.actor,p[3].id);assert.notEqual(pact.actor,pact.target);
+ if(pact.peer){
+  assert.equal(new Set([pact.peer,pact.actor,pact.target]).size,3);
+  const i=p.findIndex(x=>x.id===pact.peer);act(i,{type:'answerPact',id:pact.id,accept:false});
+  assert.equal(pact.status,'refused');
+ }
+ assert(!JSON.stringify(see(4).council).includes('faction'));
+ g.initiative(r,[p[3]]);assert.equal(r.council.pacts.length,1);
+});
