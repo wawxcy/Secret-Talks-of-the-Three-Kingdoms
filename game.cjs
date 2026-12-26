@@ -550,7 +550,7 @@ function intelWeight(room,bot,add) {
   }
   // A living non-night hero surviving the usual attacks is only weak circumstantial evidence.
   for(const p of living(room)){
-    if(room.day>1 && ['guan','sima','cao','zhuge'].includes(p.heroId))add(p.id,Math.min(48,(hasSeer?7:scarceIntel(room.players.map(x=>x.heroId))?24:11)*(room.day-1)));
+    if(room.day>1 && ['guan','sima','cao','zhuge'].includes(p.heroId))add(p.id,Math.min(33,(hasSeer?6:scarceIntel(room.players.map(x=>x.heroId))?12:6)*(room.day-1)));
   }
 }
 function setLineup(room,mode,ids) {
@@ -1302,7 +1302,7 @@ function publicDoubt(room, bot, add) {
       if (!s.stance || !s.target || seen.has(s.actor + '/' + s.target)) continue;
       seen.add(s.actor + '/' + s.target);
       const target = getPlayer(room, s.target);
-      if (!target.alive) add(s.actor, s.stance * (target.faction === 'spy' ? -17 : 10));
+      if (!target.alive) add(s.actor, s.stance * (target.faction === 'spy' ? -6 : 3));
       else if (target.id === bot.id) add(s.actor, s.stance * 6);
     }
   }
@@ -1346,6 +1346,21 @@ function secretCouncil(room,player,data){
  }
  plan.status='accepted';
 }
+// Shared pressure is computed from public material only, never unsealed votes.
+function diversion(r,b){
+ if(b.faction!=='spy'||!b.alive||!r.smartBots||r.difficulty==='easy')return;
+ const live=living(r),mate=live.find(p=>p!==b&&p.faction==='spy');
+ const lines=r.council?.speeches||[],last=voteHistory(r).at(-1);
+ const heat=p=>new Set(lines.filter(s=>s.stance>0&&s.target===p.id&&s.actor!==p.id).map(s=>s.actor)).size;
+ const ranked=live.filter(p=>p!==b&&p!==mate).map(p=>({id:p.id,score:heat(p)*4+(last?.counts[p.id]||0)+(earlierConflict(r,p.id)?3:0)})).sort((a,b)=>b.score-a.score);
+ const lead=ranked[0];
+ if(!lead)return;
+ if(mate&&heat(mate)&&lead.score)return {name:'围魏救赵',target:lead.id,why:'同伴受压，转查公开争议'};
+ if(mate&&live.length>5&&heat(b)>=2&&!heat(mate))return {name:'李代桃僵',target:mate.id,why:'自身受压，公开与同伴切割'};
+ if(mate&&live.length>5&&!heat(mate)&&b.seat<mate.seat&&nature(b,r.day).deceit>=4)
+   return {name:'苦肉计',target:mate.id,why:'试探同伴以分散关联'};
+ if(lead.score)return {name:'欲擒故纵',target:lead.id,why:'顺着公开票向争取信任'};
+}
 function spyPlan(room,bot){
   if(bot.faction!=='spy'||!bot.alive)return null;
   const seats=living(room), partner=seats.find(p=>p.id!==bot.id && p.faction==='spy');
@@ -1378,6 +1393,12 @@ function spyPlan(room,bot){
 function tacticalSpeech(room,bot){
   const plan=spyPlan(room,bot);
   if(!plan || !plan.target || plan.mode==='bluff')return;
+  const trick=!plan.agreed&&diversion(room,bot);
+  if(trick){
+   const n=heroTitle(room,trick.target);
+   const word={'苦肉计':n+'，我倒想听你先表态。敢与我各自立状么？','李代桃僵':'冲我来的问题我来答。'+n+'，你我各说各的，不劳你担保。','围魏救赵':'先别忙着定案，'+n+'的说法也该核一核。','欲擒故纵':'我愿先听诸位的，拿'+n+'的口供对照票簿。'};
+   return {target:trick.target,stance:1,text:word[trick.name]};
+  }
   const target=plan.target,n=heroTitle(room,target);
   switch(plan.mode){
     case 'shield':return {target,stance:-1,text:'我愿先保'+n+'一轮。总要听听他的说法。'};
@@ -1489,8 +1510,8 @@ function botSuspicion(room, bot) {
         if (!scores.has(b.voter)) continue;
         if (!b.finalTarget) { add(b.voter, 6); continue; }
         const dead = deadById.get(b.finalTarget);
-        if (dead?.faction === 'spy') add(b.voter, -28);
-        else if (dead?.faction === 'ally') add(b.voter, 12);
+        if (dead?.faction === 'spy') add(b.voter, -11);
+        else if (dead?.faction === 'ally') add(b.voter, 3);
       }
     }
   }
@@ -1539,12 +1560,12 @@ function botSuspicion(room, bot) {
     }
     const deadTarget = d.target ? deadById.get(d.target) : null;
     if (deadTarget && scores.has(d.actor)) {
-      if (d.kind === 'spy') add(d.actor, deadTarget.faction === 'spy' ? -32 : 18);
+      if (d.kind === 'spy') add(d.actor, deadTarget.faction === 'spy' ? -19 : 10);
       if (d.kind === 'ally') add(d.actor, deadTarget.faction === 'spy' ? 48 : -14);
     }
     if (d.target && scores.has(d.target) && d.actor !== bot.id) {
       const trust = scores.get(d.actor) ?? 0;
-      if (d.kind === 'acted' && heroOf(room, getPlayer(room, d.target))?.timing !== 'night' && trust <= 15) add(d.target, 48);
+      if (d.kind === 'acted' && heroOf(room, getPlayer(room, d.target))?.timing !== 'night' && trust <= 15) add(d.target, 37);
       if (d.kind === 'spy' && trust <= -20) add(d.target, 24);
       if (d.kind === 'ally' && trust <= -20) add(d.target, -22);
     }
@@ -1574,9 +1595,14 @@ function smartNight(room, bots) {
     const allies = active.filter(p => p.faction === 'ally').map(p => p.id);
     const targets = room.day === 1 && (room.difficulty === 'easy' && !room.mission || !!CAMPAIGNS[room.mission])
       ? allies.filter(id => id !== room.ownerId) : allies;
+    if(room.difficulty!=='easy'){
+      const guarded=room.day===1&&active.some(p=>p.faction==='ally'&&['guan','zhao'].includes(p.heroId));
+      const priority=guarded?{zhang:7,liu:9,diao:6,guo:-46,zhao:6,sima:1,zhuge:1,guan:-3,cao:-1}:{sima:24,zhuge:25,cao:22,guan:8,guo:-46,zhao:5};
+      for(const p of active)if(scores.has(p.id))scores.set(p.id,scores.get(p.id)+(priority[p.heroId]||0));
+    }
     const targetId = pickByScore(targets.length ? targets : allies, scores, true);
     const lastExec = room.nightHistory?.at(-1)?.executor;
-    const executor = spies.find(s => s.id !== lastExec) || spies[randomInt(spies.length)];
+    const executor = spies.find(s=>heroOf(room,s).timing==='night'&&s.heroId==='zhang')||spies.find(s => s.id !== lastExec) || spies[randomInt(spies.length)];
     submitAttack(room, executor, {
       attackTarget: targetId, executor: executor.id, expectedAttackRevision: room.night.attackRevision ?? 0
     });
@@ -1671,19 +1697,20 @@ function smartDiscussion(room) {
     // 司马懿昨夜查到关键信息，优先直接立状
     const simaNote = mem.find(m => m.skill === 'sima' && others.includes(m.target));
     if (simaNote) {
-      const acted = bot.faction === 'spy' && randomInt(100) < LEVELS[room.difficulty || 'normal'].bluff ? !simaNote.acted : simaNote.acted;
+      const acted = bot.faction === 'spy' && randomInt(100) < 75 ? getPlayer(room,simaNote.target).faction==='ally' : simaNote.acted;
       entries.push({player: bot, kind: acted ? 'acted' : 'idle', target: simaNote.target});
       continue;
     }
     const topTarget = pickByScore(others, scores, true);
     const topScore = scores.get(topTarget) ?? 0;
+    if (bot.faction==='spy'&&getPlayer(room,topTarget).faction==='spy')continue;
     if (topScore >= 35 || (bot.faction === 'spy' && topScore >= 0 && randomInt(100) < 22)) {
       entries.push({player: bot, kind: 'spy', target: topTarget});
       continue;
     }
     const safeTarget = pickByScore(others, scores, false);
     const safeScore = scores.get(safeTarget) ?? 0;
-    if (safeScore <= -50 && randomInt(100) < 60) {
+    if (bot.faction!=='spy' && safeScore <= -50 && randomInt(100) < 60) {
       entries.push({player: bot, kind: 'ally', target: safeTarget});
       continue;
     }
@@ -2474,6 +2501,26 @@ function smartVote(room, bot, options) {
       if(m.skill==='sima'&&m.acted&&scores.has(m.target)&&heroOf(room,getPlayer(room,m.target)).timing!=='night')scores.set(m.target,500);
     }
   }
+  if(bot.faction==='spy'&&!plan?.agreed){
+    const trick=diversion(room,bot);
+    if(trick){
+      mind=trick;
+      const mate=getPlayer(room,trick.target).faction==='spy';
+      if(!mate)scores.set(trick.target,scores.get(trick.target)+74);
+      if(plan?.mode==='sacrifice'&&trick.name==='围魏救赵')scores.set(plan.target,0);
+    }
+  }
+  if(bot.faction==='spy'&&!plan?.agreed&&room.smartBots){
+    const candidates=living(room).filter(p=>p.faction!=='spy'&&options.includes(p.id));
+    const support=id=>statements.reduce((n,s)=>n+(s.target===id&&s.stance?(s.stance>0?2:-1):0),0)+
+      room.declarations.filter(d=>d.target===id&&['vote','spy','acted'].includes(d.kind)).length*2;
+    candidates.sort((a,b)=>support(b.id)-support(a.id)||(prior.get(b.id)||0)-(prior.get(a.id)||0));
+    const best=candidates[0];
+    if(best&&living(room).some(p=>p!==bot&&p.faction==='spy')&&(plan?.mode!=='sacrifice'||support(best.id)>=2||living(room).length<=5)){
+      const joint=candidates.filter(x=>support(x.id)===support(best.id)).sort((a,b)=>a.seat-b.seat)[0];
+      if(joint)scores.set(joint.id,220);
+    }
+  }
   const theory=deductions(room,bot,prior,scores);
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
@@ -2987,7 +3034,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

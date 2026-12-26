@@ -1,0 +1,164 @@
+{
+  "before": [
+    {
+      "mode": "classic",
+      "games": 50000,
+      "ally": 29372,
+      "days": 120137,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 1,
+      "allyPct": 58.74
+    },
+    {
+      "mode": "random",
+      "games": 50000,
+      "ally": 30263,
+      "days": 119833,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 301,
+      "allyPct": 60.53
+    },
+    {
+      "mode": "draft",
+      "games": 50000,
+      "ally": 30097,
+      "days": 120763,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 495,
+      "allyPct": 60.19
+    },
+    {
+      "mode": "all",
+      "games": 50000,
+      "ally": 30162,
+      "days": 120760,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 495,
+      "allyPct": 60.32
+    }
+  ],
+  "after": [
+    {
+      "mode": "classic",
+      "games": 50000,
+      "ally": 25611,
+      "days": 122403,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 1,
+      "allyPct": 51.22
+    },
+    {
+      "mode": "random",
+      "games": 50000,
+      "ally": 26353,
+      "days": 121667,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 301,
+      "allyPct": 52.71
+    },
+    {
+      "mode": "draft",
+      "games": 50000,
+      "ally": 26369,
+      "days": 121875,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 495,
+      "allyPct": 52.74
+    },
+    {
+      "mode": "all",
+      "games": 50000,
+      "ally": 26566,
+      "days": 121941,
+      "kits": 25000,
+      "weather": 25000,
+      "rosters": 495,
+      "allyPct": 53.13
+    }
+  ],
+  "practice": [
+    {
+      "mode": "classic",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 5699,
+          "games": 12500,
+          "pct": 45.59
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 5606,
+          "games": 12500,
+          "pct": 44.85
+        }
+      ]
+    },
+    {
+      "mode": "random",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 5986,
+          "games": 12500,
+          "pct": 47.89
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 5931,
+          "games": 12500,
+          "pct": 47.45
+        }
+      ]
+    },
+    {
+      "mode": "draft",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 5902,
+          "games": 12500,
+          "pct": 47.22
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 5852,
+          "games": 12500,
+          "pct": 46.82
+        }
+      ]
+    },
+    {
+      "mode": "all",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 5973,
+          "games": 12500,
+          "pct": 47.78
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 5856,
+          "games": 12500,
+          "pct": 46.85
+        }
+      ]
+    }
+  ]
+}
