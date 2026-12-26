@@ -1007,3 +1007,5 @@ body:has(.war-dock) #toast{top:max(12px,env(safe-area-inset-top));bottom:auto;wi
 html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom))}
 .ring-seat.self .honor-ring{outline-offset:-3px;box-shadow:inset 0 0 14px var(--honor)}
 @media(max-width:480px){.war-dock button{min-height:36px;font-size:12px;padding-inline:3px}.watch{padding:14px}.rank-line button{padding:6px;font-size:12px}.scan svg{max-width:100%}}
+
+.formation{background:#161e1ba8;border:1px solid #a881484d;border-radius:8px;margin:10px 0;padding:12px;color:#e8c889}.formation label{display:grid;grid-template-columns:65px 1fr 24px;align-items:center;gap:8px;font-size:13px;margin:5px 0;color:#d7d0ba}.formation progress{width:100%;height:10px;accent-color:#bb914c}.formation small{line-height:1.6}

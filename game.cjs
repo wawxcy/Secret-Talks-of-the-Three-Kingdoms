@@ -385,7 +385,7 @@ function intelWeight(room,bot,add) {
   }
   // A living non-night hero surviving the usual attacks is only weak circumstantial evidence.
   for(const p of living(room)){
-    if(room.day>1 && ['guan','sima','cao','zhuge'].includes(p.heroId))add(p.id,Math.min(25,(hasSeer?7:11)*(room.day-1)));
+    if(room.day>1 && ['guan','sima','cao','zhuge'].includes(p.heroId))add(p.id,Math.min(48,(hasSeer?7:scarceIntel(room.players.map(x=>x.heroId))?24:11)*(room.day-1)));
   }
 }
 function setLineup(room,mode,ids) {
@@ -1185,7 +1185,7 @@ function botSuspicion(room, bot) {
         continue;
       }
       // 内应优先针对情报型与关键白天将
-      if (['zhuge', 'sima', 'guan', 'cao'].includes(p.heroId)) add(p.id, 18);
+      if (['zhuge', 'sima', 'guan', 'cao'].includes(p.heroId)) add(p.id, scarceIntel(room.players.map(x=>x.heroId)) ? 21 : 18);
       if (!p.simulated && room.difficulty === 'hard') add(p.id, 10);
     }
     for (const d of room.declarations || []) {
@@ -1240,6 +1240,17 @@ function botSuspicion(room, bot) {
     }
   }
 
+  // 信息不足时，复核曾经投向自己、追随已亮明内应的人。仅看已结算票簿。
+  if(scarceIntel(room.players.map(p=>p.heroId))){
+    for(const v of votes){
+      const ballots=(v.revote||v).ballots;
+      const attacks=ballots.filter(b=>b.finalTarget&&deadById.get(b.voter)?.faction==='spy').map(b=>b.finalTarget);
+      for(const b of ballots){
+        if(b.finalTarget===bot.id)add(b.voter,9);
+        if(attacks.includes(b.finalTarget))add(b.voter,13);
+      }
+    }
+  }
   // 线索稀少时复核已亮身份内应的旧票。防止倒钩，二次同投不叠加。
   if(!room.players.some(p=>p.heroId==='zhuge')){
     const checked=new Set();

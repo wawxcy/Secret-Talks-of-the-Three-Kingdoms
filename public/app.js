@@ -2302,6 +2302,7 @@ function lineupPanel(){
   return '<section class="panel lineup"><div class="panel-head"><h2>点将台</h2><span class="tag">'+lineupNames[mode]+'</span></div>'+
     (edit?'<div class="button-row">'+options+'</div>':'')+'<p class="tiny muted">'+hint[mode]+(edit?' 更改阵容后需重新准备。':'')+'</p>'+
     (edit?'<div class="button-row"><button class="secondary small" data-action="new-generals">四将同台 · 载入推荐阵容</button><button class="secondary small" data-action="guard-generals">守义援军 · 载入推荐阵容</button></div>':'')+
+    (selection||mode==='custom'||mode==='classic'?formationPanel(selection||(mode==='classic'?state.heroes.slice(0,8).map(h=>h.id):ids)):'')+
     (state.lineup.assessment?'<p class="notice">查验 '+state.lineup.assessment.info+' · 保护 '+state.lineup.assessment.guard+' · 控票 '+state.lineup.assessment.control+'　'+esc(state.lineup.assessment.advice)+'</p>':'')+
     (state.lineup.watch?'<p class="notice">这类组合在模拟中盟军较难取胜。建议换入诸葛亮补充查验，或用「守义援军」练习防守。</p>':
     (warning?'<p class="notice">此阵容查验偏少或守护、改票集中。可换入诸葛亮或郭嘉，也能直接开实验局。</p>':''))+picker+'</section>';
@@ -2873,4 +2874,21 @@ function setupRoom(){
   if(await act({type:'configure',options},roomClient.step(state),'设置已生效'))d.close();
  };
  document.body.append(d);d.showModal();
+}
+
+function formationScore(ids){
+ const count=(...pool)=>pool.filter(h=>ids.includes(h)).length;
+ const check=count('sima','guo','zhuge'),protect=count('liu','guan','zhao'),control=count('diao','cao','sun','lv');
+ const values=[Math.min(10,check*3+count('zhou')),Math.min(10,protect*3+count('zhang')),Math.min(10,control*3),Math.min(10,count('zhou','zhang','guo','sima','zhuge')*2+count('diao','sun'))];
+ const stars=Math.max(1,5-(check===0?2:0)-(protect===0||protect>2?1:0)-(control>3||control===0?1:0)-(check<2&&control>=3?1:0));
+ const advice=check<1||check<2&&control>=3?'查验线索偏少，换入诸葛亮或郭嘉。':!protect?'可以换入关羽，提高生存能力。':protect>2?'保护技能集中，建议换入司马懿。':control>3?'改票技能较多，可换入周瑜。':!control?'加入曹操或孙权，增加票型变化。':'查验和保护均有覆盖，留意技能使用顺序。';
+ return {values,stars,advice};
+}
+function formationPanel(ids){
+ const {values,stars,advice}=formationScore(ids),complete=ids.length===8;
+ const rates={'diao+guan+liu+lv+sima+sun+zhang+zhou':'41.43%','cao+guo+liu+lv+sima+sun+zhao+zhou':'46.06%'};
+ const rate=rates[ids.slice().sort().join('+')];
+ return '<div class="formation"><b>阵容评估 · '+(complete?'★'.repeat(stars)+'☆'.repeat(5-stars):'已选 '+ids.length+' / 8')+'</b>'+
+ ['情报获取','生存保护','投票干预','身份博弈'].map((k,i)=>'<label>'+k+'<progress value="'+values[i]+'" max="10"></progress>'+values[i]+'</label>').join('')+
+ '<small>'+(complete?advice:'选满八人显示建议。')+' 星级衡量技能搭配。'+(rate?' V0.14.7 同阵容 5 万局盟军胜率 '+rate+'。':'')+'</small></div>';
 }
