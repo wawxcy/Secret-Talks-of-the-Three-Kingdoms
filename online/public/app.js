@@ -929,7 +929,7 @@ function privatePanel() {
   const confirm = !read ? '' : p.readCard ? '<p class="submit-status">✓ 已读，等其他人看完密令。</p>'
     : secretReveal ? '<button class="primary wide read-card" data-action="read-card">我已读完，收起密令</button>' : '<p class="tiny gold">查看身份后，请确认已读。</p>';
   return `<section class="panel private-panel"><div class="panel-head"><h2>你的密令</h2><span class="tag">${p.seat} 号席 · ${h.name}</span></div>
-    <button class="${secretReveal ? 'secondary' : 'primary'} wide" data-action="toggle-secret">${secretReveal ? '收起密令' : state.phase === 'night' && p.alive ? '查看身份与夜间行动' : '查看身份'}</button>${content}${confirm}</section>`;
+    <button class="${secretReveal ? 'secondary' : 'primary'} wide" data-action="toggle-secret">${secretReveal ? '收起密令' : state.phase === 'night' && p.alive ? '查看身份与夜间行动' : '查看身份'}</button>${content}${confirm}${secretReveal?schemePanel(a,p):''}</section>`;
 }
 function nightActions(a, h, f) {
   const canUse = h.timing === 'night' && !a.skillUsed;
@@ -1938,7 +1938,7 @@ function misleadingReports(n,lines,players,events){
 }
 function afterAction(){
  const name=id=>id?esc(heroName(id)):'弃票';
- const tactics=state.recap.tactics||[],names={wait:'潜伏观望',sacrifice:'牺牲同伴',cover:'掩护同伴',bluff:'虚实试探',duel:'借势搦战',divide:'挑动争议'};
+ const tactics=state.recap.tactics||[],names={focus:'集火陷害',split:'声东击西',shield:'瞒天过海',wait:'潜伏观望',sacrifice:'牺牲同伴',cover:'掩护同伴',bluff:'虚实试探',duel:'借势搦战',divide:'挑动争议'};
  const frames=[];
  const byDay=[];
  for(const n of state.recap.nights){
@@ -2577,6 +2577,8 @@ document.addEventListener('click', async event => {
     case 'mission':
       return send({type:'practiceSettings', difficulty:type === 'level' ? b.dataset.id : state.training.difficulty,
         mission:type === 'mission' ? b.dataset.id : state.training.mission});
+    case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
+    case 'answerScheme':return send({type,id:b.dataset.id,accept:b.dataset.answer==='yes'});
     case 'question': return send({type:'question',speechId:b.dataset.id,move:b.dataset.move},'对方已回应，详见帐前议事');
     case 'speak': {
       const form = currentForm();
@@ -2907,4 +2909,29 @@ function askGeneral(id){
   if(key&&await act({type:'interrogate',target:id,key},step,'已当众质询'))jumpPanel('.speeches');
  };
  document.body.append(menu);menu.showModal();
+}
+
+function schemePanel(a,p){
+ if(!p.alive||a.faction!=='spy'||!['night','discussion'].includes(state.phase))return '';
+ const peer=alive().find(x=>x.id!==a.id&&a.wolfTeam.includes(x.id)),q=a.scheme;
+ const ids=alive().map(x=>x.id).filter(id=>!a.wolfTeam.includes(id));
+ const record=state.voteHistory.at(-1);
+ const names={split:'声东击西 · 你指目标，同伴另指一席',focus:'集火陷害 · 集中投票',sacrifice:'弃车保帅 · 由你主动牺牲',shield:'瞒天过海 · 同伴支持目标',duel:'借刀杀人 · 劝吕布搦战',divide:'离间群雄 · 质疑担保关系',wait:'静观其变 · 暂不指定票向'};
+ const name=id=>esc(heroName(id));
+ let s='';
+ if(!peer){
+  const pledges=(state.declarations||[]).filter(d=>d.actor===a.id);
+  s='<p>本人军令状 '+pledges.length+' 份 · 上轮得票 '+(record?.counts[a.id]||0)+'</p>'+
+   ids.map(id=>'<p>'+name(id)+' · 上轮得票 '+(record?.counts[id]||0)+' · '+((record?.revote||record)?.ballots.find(b=>b.voter===id)?.finalTarget===a.id?'曾投你':'未投你')+'</p>').join('')+
+   '<small>只剩你一人。留意旧票，先回应已公开的承诺。</small>';
+ }else{
+  if(q)s+='<p>'+name(q.actor)+(q.counter?' 改提 ':' 提议 ')+names[q.mode].split(' · ')[0]+(q.target?' · '+name(q.target):'')+(q.alternate?' / '+name(q.alternate):'')+' · '+({pending:'待答复',accepted:'已同意',refused:'未同意'})[q.status]+'</p>';
+  if(state.phase==='night'&&!state.timerPausedAt){
+   if(q?.status==='pending'&&q.peer===a.id)s+=['yes','no'].map((x,i)=>'<button class="small" data-action="answerScheme" data-answer="'+x+'" data-id="'+q.id+'">'+(i?'拒绝':'接受')+'</button>').join(' ');
+   s+='<label class="field">次日战术<select id="scheme-mode">'+Object.entries(names).map(([k,n])=>'<option value="'+k+'">'+n+'</option>').join('')+'</select></label>'+
+    '<label class="field">目标（牺牲或观望时忽略）<select id="scheme-target">'+ids.map(id=>'<option value="'+id+'">'+name(id)+'</option>').join('')+'</select></label>'+
+    '<button class="secondary wide" data-action="scheme" data-id="'+(q?.id||'')+'">提出战术</button><small>本夜有效，约定只作建议。夜袭与投票仍需单独提交。</small>';
+  }else if(!q)s='本日没有约定。';
+ }
+ return '<div class="scheme"><b>'+(peer?'帷幕密谋 · '+name(peer.id):'孤狼残局')+'</b>'+s+'</div>';
 }

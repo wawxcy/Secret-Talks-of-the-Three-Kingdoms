@@ -52,3 +52,31 @@ test('禁止质询自己或出局席',()=>{const {p,ask}=day();p[1].alive=false;
 test('重复问题和第四次发言拒绝',()=>{const {p,ask}=day();ask('night');assert.throws(()=>ask('night'));ask('pledge');ask('night',p[2].id);assert.throws(()=>ask('pledge',p[3].id))});
 test('真人应答权不由陪练替代',()=>{const {r,p,ask}=day();p[1].simulated=false;ask('night');assert.equal(r.council.speeches.length,1)});
 test('质询回应只提交公开内容',()=>{const {r,p,ask}=day();ask('pledge');const a=g.serialize(r,{player:p[0]}).council.speeches;assert(a.length>=2);assert(!a.some(x=>'stance' in x||'faction' in x))});
+
+function plot(){
+ const {r,p}=table();p[6].simulated=false;p[7].simulated=false;
+ const send=(i,mode,target=p[2].id)=>g.action(r,{player:p[i]},{type:'scheme',mode,target,previous:r.scheme?.id});
+ const reply=(i,accept,id=r.scheme.id)=>g.action(r,{player:p[i]},{type:'answerScheme',id,accept});
+ return {r,p,send,reply};
+}
+test('内应提案不进入盟军、旁观与主持视图',()=>{
+ const {r,p,send}=plot();send(6,'focus');
+ for(const auth of [{player:p[0]},{spectator:true}])assert(!JSON.stringify(g.serialize(r,auth)).includes(r.scheme.id));
+ r.auto=false;assert(!JSON.stringify(g.serialize(r,{host:true})).includes(r.scheme.id));
+});
+test('拒绝盟军、死者、白天和无效策略',()=>{
+ const {r,p,send}=plot();assert.throws(()=>send(0,'wait'));assert.throws(()=>send(6,'x'));p[6].alive=false;assert.throws(()=>send(6,'wait'));p[6].alive=true;r.phase='discussion';assert.throws(()=>send(6,'wait'));
+});
+test('更改计划使旧答复失效，只有同伴能同意',()=>{
+ const {r,send,reply}=plot();send(6,'wait');const old=r.scheme.id;send(6,'focus');assert.throws(()=>reply(7,true,old));assert.throws(()=>reply(6,true));reply(7,true);assert.equal(r.scheme.status,'accepted');
+});
+test('两名内应分开指认，不修改暗杀目标',()=>{
+ const {r,p,send,reply}=plot();const original=structuredClone(r.night.attack);send(6,'split');reply(7,true);assert.notEqual(g.spyPlan(r,p[6]).target,g.spyPlan(r,p[7]).target);
+ assert.deepEqual(r.night.attack,original);
+});
+test('孤狼不能继续向死者发起密谋',()=>{const {p,send}=plot();p[7].alive=false;assert.throws(()=>send(6,'wait'))});
+test('陪练考虑风险，允许反提和拒绝',()=>{
+ const {p,r,send,reply}=plot();p[7].simulated=true;p[7].heroId='sima';send(6,'sacrifice');assert.equal(r.scheme.status,'refused');
+ send(6,'focus');assert(r.scheme.counter);reply(6,true);assert.equal(g.spyPlan(r,p[7]).mode,'wait');
+});
+test('借刀杀人需吕布尚未发动且指定他人',()=>{const {p,send}=plot();p.find(x=>x.heroId==='lv').skillUsed=true;assert.throws(()=>send(6,'duel'))});

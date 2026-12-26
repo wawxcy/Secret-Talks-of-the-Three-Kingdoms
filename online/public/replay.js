@@ -197,7 +197,7 @@ function tick(room) {
 
 // Only game state travels backwards. Storage revisions, invitation and request receipts survive undo.
 const SNAPSHOT_FIELDS = [
-  'chat','muted','draft','lineup','intrigue','legacyWindow','extraEvents',
+  'scheme','chat','muted','draft','lineup','intrigue','legacyWindow','extraEvents',
   'councilHistory',
   'phase', 'phaseStartedAt', 'timerPausedAt', 'timerPausedMs', 'day', 'gameNo', 'players',
   'logs', 'night', 'council', 'lastVote', 'voteHistory', 'declarations', 'nightHistory', 'winner', 'rulesVersion', 'dealId', 'botMemory'
@@ -221,6 +221,7 @@ function undo(room) {
   log(room, '主持人撤销了上一步，请以当前战况为准。');
 }
 function clearRound(room) {
+  room.scheme=null;
   room.draft=null;
   room.intrigue = null;
   room.legacyWindow = null;
@@ -453,6 +454,7 @@ function deal(room,heroes){
   log(room, `第 ${room.gameNo} 局身份已发放。请私下看牌，${room.auto ? '全员确认后自动开启第一夜' : '等主持人开启第一夜'}。`);
 }
 function beginNight(room) {
+  room.scheme=null;
   rememberCouncil(room);
   room.day++;
   room.night = {skills: {}, ready: {}, attack: null, attackRevision: 0};
@@ -1107,10 +1109,46 @@ function earlierConflict(room, actor) {
 }
 
 // Derived from team membership and public discussion. No pending ballots or other players' notes.
+const schemes=['split','focus','sacrifice','shield','duel','divide','wait'];
+function secretCouncil(room,player,data){
+ ensure(room.phase==='night'&&player.alive&&player.faction==='spy'&&!player.simulated,'仅存活内应可在夜间密谋');
+ const other=living(room).find(p=>p!==player&&p.faction==='spy');
+ ensure(other,'只剩你一名内应');
+ const prev=room.scheme;
+ if(data.type==='answerScheme'){
+  ensure(prev&&prev.id===data.id&&prev.peer===player.id&&prev.status==='pending'&&typeof data.accept==='boolean','战术提案已变更');
+  prev.status=data.accept?'accepted':'refused';return;
+ }
+ ensure((prev?.id||null)===(data.previous||null),'同伴已更新战术，请重新确认');
+ const mode=data.mode;
+ ensure(schemes.includes(mode),'未知战术');
+ const seats=living(room),targets=seats.filter(p=>p.faction==='ally');
+ const target=mode==='sacrifice'?player:mode==='wait'?null:targets.find(p=>p.id===data.target);
+ ensure(target||mode==='wait','请另选存活的盟军目标');
+ const lead=seats.find(p=>p.heroId==='lv'&&!p.skillUsed);
+ if(mode==='duel')ensure(lead&&lead!==target,'需要尚可搦战的吕布，且不能点他自己');
+ const spare=targets.find(p=>p!==target);
+ const plan=room.scheme={id:uid(),day:room.day,actor:player.id,peer:other.id,mode,target:target?.id||null,
+  alternate:mode==='split'?spare?.id:null,status:'pending'};
+ if(!other.simulated)return;
+ const risk=disposition(other.heroId,'spy'),prior=voteHistory(room).at(-1)?.counts||{};
+ if(mode==='sacrifice'&&risk.risk<=2&&(prior[player.id]||0)<2){plan.status='refused';return}
+ if((mode==='focus'&&risk.attack<3&&(prior[target.id]||0)===0)||(mode==='duel'&&lead===other)){
+   Object.assign(plan,{actor:other.id,peer:player.id,mode:'wait',target:null,status:'pending',counter:true});return;
+ }
+ plan.status='accepted';
+}
 function spyPlan(room,bot){
   if(bot.faction!=='spy'||!bot.alive)return null;
   const seats=living(room), partner=seats.find(p=>p.id!==bot.id && p.faction==='spy');
   const others=seats.filter(p=>p.faction!=='spy');
+  const pact=room.scheme;
+  if(pact?.day===room.day&&pact.status==='accepted'&&partner){
+    let {target,mode}=pact;
+    if(mode==='split'&&bot.id===pact.peer)target=pact.alternate;
+    if(mode==='wait')return {mode};
+    if(target!==bot.id&&seats.some(p=>p.id===target))return {mode,target,agreed:true};
+  }
   const lines=room.council?.speeches||[], last=voteHistory(room).at(-1);
   const threats=id=>new Set(lines.filter(l=>l.target===id && l.stance>0 && l.actor!==bot.id).map(l=>l.actor)).size;
   const pressure=partner?threats(partner.id):0;
@@ -1134,10 +1172,12 @@ function tacticalSpeech(room,bot){
   if(!plan || !plan.target || plan.mode==='bluff')return;
   const target=plan.target,n=heroTitle(room,target);
   switch(plan.mode){
+    case 'shield':return {target,stance:-1,text:'我愿先保'+n+'一轮。总要听听他的说法。'};
+    case 'focus':case 'split':return {target,stance:1,text:'我先把票压在'+n+'身上。请他交代昨天的打算。'};
     case 'sacrifice':return {target,stance:1,text:'我先把票压在'+n+'身上。谁有线索能替他作证？'};
     case 'cover':return {target,stance:-1,text:'我愿意先保'+n+'一轮。总要给人一个辩解的机会。'};
     case 'duel':return {target,stance:1,text:'我对'+n+'还有疑心。吕布若要下战书，可敢点他的名？',lure:true};
-    case 'divide':return {target,stance:1,text:heroTitle(room,plan.rival)+'刚才质疑了'+n+'，请两位各自讲清依据。'};
+    case 'divide':return {target,stance:1,text:!plan.rival?'我对'+n+'的说法存疑。先前替他担保的，现在还愿意吗？':heroTitle(room,plan.rival)+'刚才质疑了'+n+'，请两位各自讲清依据。'};
     case 'wait':return {target,stance:0,text:'我想听'+n+'先说。若今日只能投一人，你选谁？'};
   }
 }
@@ -2169,6 +2209,8 @@ function smartVote(room, bot, options) {
     if(plan.mode==='sacrifice' && room.phase==='voting')scores.set(plan.target,65*weight);
     if(plan.mode==='divide' || plan.mode==='duel')scores.set(plan.target,scores.get(plan.target)+13*weight);
     if(plan.mode==='wait' && living(room).length<=5)scores.set(plan.target,scores.get(plan.target)+12*weight);
+    if(plan.agreed&&['split','focus','divide','duel'].includes(plan.mode))scores.set(plan.target,105);
+    if(plan.mode==='shield')scores.set(plan.target,-100);
     if(plan.mode==='cover')scores.set(plan.target,-240);
   }
   if(room.phase==='voting')for(const pact of room.council.pacts||[]){
@@ -2449,6 +2491,7 @@ function performAction(room, auth, data) {
       requireOwner();
       fillBots(room);
       break;
+    case 'scheme':case 'answerScheme':ensure(!auth.host&&!data.actAs,'只限本人密谋');return secretCouncil(room,seat(),data);
     case 'interrogate':return interrogate(room,seat(),data);
     case 'question': return questionBot(room, seat(), data.speechId, data.move);
     case 'suspect': return submitSuspicion(room,seat(),data.target);
@@ -2623,6 +2666,7 @@ function serialize(room, auth) {
       messages: player.messages, nightSkill: night?.skills[player.id] || null, nightReady: !!night?.ready[player.id],
       vote: council?.votes[player.id],
       suspicion:room.intrigue?.answers[player.id] ?? null,
+      ...(spy&&player.alive&&!ended&&auth.player?.id===player.id?{scheme:room.scheme||null}:{}),
       wolfTeam: spy ? room.players.filter(p => p.faction === 'spy').map(p => p.id) : [],
       attack: seesAttack ? night?.attack || null : null,
       attackRevision: seesAttack ? night?.attackRevision ?? 0 : null
