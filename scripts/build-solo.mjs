@@ -6,12 +6,17 @@ const read = (name, encoding = 'utf8') => readFile(new URL(name, root), encoding
 const heroAssets = [
   ['/faces0.webp','public/faces0.webp','image/webp'],
   ['/faces1.webp','public/faces1.webp','image/webp'],
+  ['/faces3.webp','public/faces3.webp','image/webp'],
   ['/faces2.webp','public/faces2.webp','image/webp'],
   ['/camp.webp', 'public/camp.webp', 'image/webp'],
   ['/lubu.webp', 'public/lubu.webp', 'image/webp'],
   ['/heroes/zhao.webp', 'public/heroes/zhao.webp', 'image/webp'],
   ['/heroes/zhou.webp', 'public/heroes/zhou.webp', 'image/webp'],
   ['/heroes/guo.webp', 'public/heroes/guo.webp', 'image/webp'],
+  ['/heroes/xiang.webp', 'public/heroes/xiang.webp', 'image/webp'],
+  ['/heroes/xun.webp', 'public/heroes/xun.webp', 'image/webp'],
+  ['/heroes/huang.webp', 'public/heroes/huang.webp', 'image/webp'],
+  ['/heroes/jia.webp', 'public/heroes/jia.webp', 'image/webp'],
   ['/heroes/sun.webp', 'public/heroes/sun.webp', 'image/webp'],
   ['/heroes/cao.webp', 'public/heroes/cao.webp', 'image/webp'],
   ['/heroes/guan.webp', 'public/heroes/guan.webp', 'image/webp'],
@@ -21,7 +26,7 @@ const heroAssets = [
   ['/heroes/zhang.webp', 'public/heroes/zhang.webp', 'image/webp'],
   ['/heroes/diao.webp', 'public/heroes/diao.webp', 'image/webp']
 ];
-const voiceKeys = ['zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
+const voiceKeys = ['xiang','xun','huang','jia','zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
 const [template, css, rules, adapter, app, manifest, ...binData] = await Promise.all([
   read('public/index.html'), read('public/styles.css'),
   read('game.cjs'), read('scripts/solo-client.js'), read('public/app.js'), read('package.json'),

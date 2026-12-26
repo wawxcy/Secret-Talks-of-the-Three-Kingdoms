@@ -916,9 +916,25 @@
 .hero-card.hero-guo .glyph{background-image:linear-gradient(to right,#10151ae6 4%,#161922ac 32%,transparent 84%),linear-gradient(transparent 44%,#0d101bd2 88%),var(--guo-art);background-position:center,center,14% 18%}
 .intel-avatar.hero-guo,.speech-avatar.hero-guo{background-image:var(--guo-art)}
 .night-print.theme-guo{--hue:#bdd1ee;--ink:#364765;--art:var(--guo-art)}
+:root{--xiang-art:url('/heroes/xiang.webp')}
+:root{--xun-art:url('/heroes/xun.webp')}
+:root{--huang-art:url('/heroes/huang.webp')}
+:root{--jia-art:url('/heroes/jia.webp')}
 :root{--sun-art:url('/heroes/sun.webp')}
+.hero-card.hero-xiang .glyph{background-image:linear-gradient(to right,#10151ae6 4%,#161922ac 32%,transparent 84%),linear-gradient(transparent 44%,#0d101bd2 88%),var(--xiang-art);background-position:center,center,14% 18%}
+.hero-card.hero-xun .glyph{background-image:linear-gradient(to right,#10151ae6 4%,#161922ac 32%,transparent 84%),linear-gradient(transparent 44%,#0d101bd2 88%),var(--xun-art);background-position:center,center,14% 18%}
+.hero-card.hero-huang .glyph{background-image:linear-gradient(to right,#10151ae6 4%,#161922ac 32%,transparent 84%),linear-gradient(transparent 44%,#0d101bd2 88%),var(--huang-art);background-position:center,center,14% 18%}
+.hero-card.hero-jia .glyph{background-image:linear-gradient(to right,#10151ae6 4%,#161922ac 32%,transparent 84%),linear-gradient(transparent 44%,#0d101bd2 88%),var(--jia-art);background-position:center,center,14% 18%}
 .hero-card.hero-sun .glyph{background-image:linear-gradient(to right,#10151ae6 4%,#161922ac 32%,transparent 84%),linear-gradient(transparent 44%,#0d101bd2 88%),var(--sun-art);background-position:center,center,14% 18%}
+.intel-avatar.hero-xiang,.speech-avatar.hero-xiang{background-image:var(--xiang-art)}
+.intel-avatar.hero-xun,.speech-avatar.hero-xun{background-image:var(--xun-art)}
+.intel-avatar.hero-huang,.speech-avatar.hero-huang{background-image:var(--huang-art)}
+.intel-avatar.hero-jia,.speech-avatar.hero-jia{background-image:var(--jia-art)}
 .intel-avatar.hero-sun,.speech-avatar.hero-sun{background-image:var(--sun-art)}
+.night-print.theme-xiang{--hue:#e1bfff;--ink:#52355f;--art:var(--xiang-art)}
+.night-print.theme-xun{--hue:#e1bfff;--ink:#52355f;--art:var(--xun-art)}
+.night-print.theme-huang{--hue:#e1bfff;--ink:#52355f;--art:var(--huang-art)}
+.night-print.theme-jia{--hue:#e1bfff;--ink:#52355f;--art:var(--jia-art)}
 .night-print.theme-sun{--hue:#e1bfff;--ink:#52355f;--art:var(--sun-art)}
 #gallery{width:min(920px,96vw);max-height:93dvh;background:#16171c;color:#f7e6c6;border:1px solid #826649;border-radius:15px;padding:clamp(12px,2vw,24px)}
 #gallery-main{display:grid;grid-template-columns:minmax(230px,2fr) 3fr;gap:20px}
@@ -960,7 +976,7 @@
 .temper-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px;color:#ddc398}.temper-grid span{padding:6px 2px;background:#171719;text-align:center;border:1px solid #b7986040}
 .debate-link{display:block;border-left:2px solid #b89a58;margin:5px 0;padding:3px 7px;color:#cfb887;background:#251f1866;overflow-wrap:anywhere}
 .pact-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:8px 0}.pact-form select{min-width:0;width:100%}.parchment{padding:9px 12px;margin:6px 0;border:1px solid #967442;background:linear-gradient(90deg,#dec599,#f3deb5,#d4b884);color:#372311;line-height:1.65}.parchment b{color:#783621}.parchment.broken{color:#84201e}.parchment .ask{color:#fff;background:#50281f}
-:root{--faces0:url('/faces0.webp');--faces1:url('/faces1.webp');--faces2:url('/faces2.webp')}
+:root{--faces0:url('/faces0.webp');--faces1:url('/faces1.webp');--faces3:url('/faces3.webp');--faces2:url('/faces2.webp')}
 .face-off,.face-study,.farewell{display:flex;gap:14px;align-items:center;justify-content:center;min-width:0;text-align:center;padding:12px;background:linear-gradient(100deg,#4e251a80,#121214 45%,#31261780);border-block:1px solid #8a663e;margin:10px 0;color:#e8ca8b}
 .face-off>div:nth-child(2),.farewell>div{min-width:0;flex:1}.face-off p,.farewell p{font:16px/1.65 var(--kai);margin:6px 0;color:#eee0c4;overflow-wrap:anywhere}
 .face-cut{display:block;width:clamp(70px,10vw,120px);aspect-ratio:1;background-size:400% 200%;border:1px solid #d0a360;box-shadow:0 3px 14px #0009,inset 0 0 12px #17100870;clip-path:polygon(0 0,90% 0,100% 10%,100% 100%,10% 100%,0 90%);margin:0 auto 6px}
@@ -1121,3 +1137,18 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 [data-speed="skip"] *,[data-lite="true"] *{animation-duration:.001ms!important;animation-delay:0ms!important;transition:none!important}
 [data-lite="true"] .fireflies,[data-lite="true"] .flame{display:none}
 @media(max-width:420px){.march-map li{font-size:11px;padding-inline:1px}.expedition{padding:10px}.war-dock button{min-width:0;flex:1;padding-inline:1px}.war-dock button:last-child{flex:1.35}}
+
+.night-print.theme-xiang{--hue:#ffb38a;--ink:#852f24}
+.night-print.theme-xun{--hue:#a2e8da;--ink:#2b6266}
+.night-print.theme-huang{--hue:#ffe097;--ink:#775422}
+.night-print.theme-jia{--hue:#dcbaff;--ink:#392c58}
+@media(max-width:490px){#skill-targets{flex-wrap:wrap;gap:4px}#skill-targets span{font-size:12px}}
+
+.theme-xiang .skill-verse:before{border-radius:100% 0 0 0;transform:translate(-50%,-50%) rotate(45deg);border-width:4px 1px 1px 4px}
+.theme-huang .skill-verse:before{background:repeating-radial-gradient(transparent 0 16%,var(--hue) 16.5% 17%);outline-style:dotted}
+.theme-xun .skill-verse:before{border-radius:6px;aspect-ratio:1.6;background:repeating-linear-gradient(90deg,transparent 0 8%,var(--hue) 8% 8.5%);mask:linear-gradient(#000,transparent 46%,#000)}
+.theme-jia .skill-verse:before{background:repeating-conic-gradient(var(--hue),transparent 7deg,transparent 30deg);mask:radial-gradient(transparent 32%,#000 66%);transform:translate(-50%,-50%) skew(-15deg)}
+@media(prefers-reduced-motion:no-preference){
+ .theme-huang .skill-art:after,.theme-xiang .skill-art:after{content:"";position:absolute;top:70%;width:92%;height:3px;background:linear-gradient(90deg,transparent,var(--hue));box-shadow:0 1px 14px var(--hue);animation:arrow-pass .54s .23s ease-in both}
+ @keyframes arrow-pass{from{transform:translateX(-120%) rotate(-12deg)}to{transform:translateX(130%) rotate(-12deg)}}
+}

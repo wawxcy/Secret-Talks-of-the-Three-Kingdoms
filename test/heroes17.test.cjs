@@ -66,3 +66,11 @@ for(const [first,unlock] of [[1,true],[4,false],[0,false],[null,false]])test('�
  cast(4,0);assert.equal(p[2].id in r.council.votes,!unlock);if(unlock)vote(4);
  assert.throws(()=>vote(0));r.phase='revote';r.council.tied=[p[0].id,p[4].id];r.council.votes={};vote(0);vote(4);
 });
+
+for(const id of ['xiang','xun','huang','jia']) test('群英演出与联机资源一致 '+id,()=>{
+ const fs=require('node:fs'),read=key=>fs.readFileSync(require('node:path').join(__dirname,'..',key));
+ for(const key of ['heroes/'+id+'.webp','audio/voices/'+id+'.mp3','faces3.webp']){
+   const data=read('public/'+key);assert.ok(data.length>8000);assert.deepEqual(data,read('online/public/'+key));
+ }
+ assert.match(read('public/styles.css').toString(),new RegExp('theme-'+id));
+});

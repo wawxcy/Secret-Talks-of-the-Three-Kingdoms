@@ -339,9 +339,12 @@ function gallery(id='zhao'){
     '<button class="primary" data-action="gallery-preview" data-id="'+id+'">试看「'+h.skill+'」</button> <span class="tiny">含台词 · 随音量设置</span></article>';
   if(!$('#gallery').open)$('#gallery').showModal();
 }
-const VOICE_KEYS = ['zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
-const SCENE_MS = {zhao:3300,zhou:3300,guo:3300,sun:3300,lv: 3050, cao: 3550, diao_hit: 2950, diao_miss: 2500, liu: 2850};
+const VOICE_KEYS = ['xiang','xun','huang','jia','zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
+const SCENE_MS = {xiang:5200,xun:4200,huang:4800,jia:5700,zhao:3300,zhou:3300,guo:3300,sun:3300,lv: 3050, cao: 3550, diao_hit: 2950, diao_miss: 2500, liu: 2850};
 const nightLines = {
+  xiang:'纵使身陷重围，我亦不会束手待毙！',
+  xun:'观人察势，方知天下之谋。',
+  jia:'真真假假之间，诸位又能信得几分？',
   zhao:'有我在，休伤同袍！',
   zhuge: '夜观天象，忠奸自明。',
   sima: '暗夜动静，尽收眼底。',
@@ -440,12 +443,12 @@ function playSkillScene(kind, manual = false, day = null, preview = false) {
   const records = state?.voteHistory?.length ? state.voteHistory : (state?.lastVote ? [state.lastVote] : []);
   const vote = day != null ? records.find(r => r.day === day) : state?.lastVote;
   let kicker = '', title = '', quote = '', call = '', theme = '', aria = '', voiceKey = kind, diaoHit = true;
-  if(preview || ['zhou','guo','sun'].includes(kind)){
+  if(preview || ['zhou','guo','sun','huang'].includes(kind)){
     const h=galleryHeroes.find(g=>g.id===kind);
     kicker=h.title+' · '+h.name;title=h.skill;quote=h.quote;aria=h.name;
     theme='night-print theme-'+kind;
     if(kind==='diao')voiceKey='diao_hit';
-    call=preview?'武将图鉴 · 演出预览':({zhou:'两席密选 · 只公开是否一致',guo:'遗计已密授 · 收信者请查看密令',sun:'最高与次高重新受投 · 每人一票'})[kind];
+    call=preview?'武将图鉴 · 演出预览':({huang:kind==='huang'?'定军 · '+heroName(state.council.pin)+'的首投将锁定':'',zhou:'两席密选 · 只公开是否一致',guo:'遗计已密授 · 收信者请查看密令',sun:'最高与次高重新受投 · 每人一票'})[kind];
   } else if (kind === 'diao') {
     const d = vote?.diaochan;
     if (!d) return;
@@ -647,7 +650,8 @@ function receive(next) {
       (prev?.phase === 'night' && !privateNight(prev.you?.heroId))) closeSkillScene();
   // A restored save, late join or undo can contain an earlier cast. Only a live cast gets a cut-in.
   if (live && prev?.dealId === next.dealId && prev?.day === next.day) {
-    if(next.phase==='intrigue' && prev.phase==='discussion') playSkillScene('zhou');
+    if(next.council?.pin && !prev.council?.pin) playSkillScene('huang');
+    else if(next.phase==='intrigue' && prev.phase==='discussion') playSkillScene('zhou');
     else if(prev.phase==='balance' && next.lastVote?.balance && next.phase==='revote') playSkillScene('sun');
     else if(prev.phase==='bequest' && next.players.some(p=>p.heroId==='guo' && p.skillUsed)) playSkillScene('guo');
     else if (duelChanged && ['night','discussion'].includes(prev?.phase) && ['discussion','voting'].includes(next.phase)) playDuel();
@@ -1079,7 +1083,7 @@ function floorView() {
   const line = list.find(s => s.id === pinnedSpeech) || list[index];
   return {actor:line?.actor, line};
 }
-const faceOrder=['cao','liu','zhuge','sima','guan','zhang','lv','diao','zhao','zhou','guo','sun'];
+const faceOrder=['cao','liu','zhuge','sima','guan','zhang','lv','diao','zhao','zhou','guo','sun','xiang','xun','huang','jia'];
 function expression(id,angry){
  const index=faceOrder.indexOf(id);
  if(index<0||lite)return '<i class="speech-avatar hero-'+esc(id)+'"></i>';
