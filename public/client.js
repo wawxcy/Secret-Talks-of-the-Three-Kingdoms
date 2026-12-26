@@ -88,7 +88,7 @@ const roomClient = (() => {
     const signature = JSON.stringify([path, seat?.playerId || seat?.kind, data]);
     if (pending?.signature !== signature) {
       pending = {signature, id: requestId()};
-      save('sessionStorage', pendingKey, pending);
+      save('sessionStorage', pendingKey, data.password?null:pending);
     }
     const body = JSON.stringify({...data, requestId: pending.id});
     try {
@@ -119,9 +119,9 @@ const roomClient = (() => {
     saved, current, remember, forget, step,
     info: () => request('/api/info'),
     read: seat => request('/api/rooms/' + seat.code, seat),
-    create: (hostName, demo) => post('/api/rooms', {hostName, demo}),
-    createAuto: (name, practice = false, smartBots = true) => post('/api/rooms', {hostName: name, auto: true, practice, smartBots}),
-    join: (code, name, inviteKey) => post(`/api/rooms/${code}/join`, {name, inviteKey}),
+    create: (hostName, demo,password) => post('/api/rooms', {hostName, demo,password}),
+    createAuto: (name, practice = false, smartBots = true,password) => post('/api/rooms', {hostName: name, auto: true, practice, smartBots,password}),
+    join: (code, name, inviteKey,password,spectator) => post(`/api/rooms/${code}/join`, {name, inviteKey,password,spectator}),
     action: (seat, data, expected) => post(`/api/rooms/${seat.code}/action`, {...data, expected}, seat)
   };
 })();

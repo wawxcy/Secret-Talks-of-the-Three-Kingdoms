@@ -25,3 +25,28 @@ test('内应、遗言、出局频道互相隔离且引用只限同频道',()=>{
  talk(2,'open','你好');assert.throws(()=>talk(2,'open','重发'));assert.throws(()=>talk(4,'open','x'.repeat(161)));
  g.action(r,{host:true},{type:'muteSeat',target:p[4].id,on:true});assert.throws(()=>talk(4,'open','禁言'));
 });
+
+const opt={talk:90,vote:20,level:'normal',effects:'short',watch:true,ordered:true,proxy:true};
+test('口令、移交、离席及旁观权限',async()=>{
+ const r=g.createAutoRoom('甲'),a=r.players[0],b=g.addPlayer(r,'乙');
+ const act=(player,type,extra)=>g.action(r,{player},{type,...extra});
+ await g.roomPassword(r,'密令四字',true);await assert.rejects(g.roomPassword(r,'其他口令'));await g.roomPassword(r,'密令四字');
+ assert.throws(()=>g.observer(r));assert.throws(()=>act(b,'configure',{options:opt}));
+ act(a,'configure',{options:opt});const key=g.observer(r).token;
+ const who=g.authenticate(r,key);assert.throws(()=>g.action(r,who,{type:'ready',ready:true}));
+ const s=g.serialize(r,who);assert.equal(s.you,null);assert.equal(s.host,null);
+ for(const secret of [key,a.token,r.lock.salt,r.lock.proof,'密令四字'])assert(!JSON.stringify(s).includes(secret));
+ act(a,'handover',{id:b.id});assert.equal(r.ownerId,b.id);
+ act(a,'depart');assert.equal(b.seat,1);assert.throws(()=>g.authenticate(r,a.token));
+ act(b,'configure',{options:{...opt,watch:false}});assert.throws(()=>g.authenticate(r,key));
+});
+test('顺序发言、观战保密与掉线接管再回席',()=>{
+ const {r,p,act}=table();r.auto=true;r.options=opt;r.ownerId=p[0].id;r.watchKey='临时令';
+ act(0,{type:'chat',channel:'spy',text:'秘密消息'});
+ const v=g.serialize(r,g.authenticate(r,r.watchKey));assert(v.players.every(x=>!x.faction));assert(!JSON.stringify(v).includes('秘密消息'));
+ r.phase='discussion';r.phaseStartedAt=Date.now();r.council={votes:{}};assert.equal(g.floorSeat(r),p[0].id);
+ assert.throws(()=>act(1,{type:'chat',channel:'open',text:'抢先'}));
+ r.phase='voting';p[0].seenAt=Date.now()-61000;g.presence(r,{player:p[1]});
+ assert(p[0].proxy);const vote=r.council.votes[p[0].id];assert(vote);
+ g.presence(r,g.authenticate(r,p[0].token));assert(!p[0].simulated);assert.equal(r.council.votes[p[0].id],vote);
+});

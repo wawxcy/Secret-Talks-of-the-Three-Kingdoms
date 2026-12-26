@@ -71,7 +71,7 @@ const page = template
   .replace(/<title>[^<]*<\/title>/, '<title>三国密议 单人试玩</title>')
   .replace(/<link\b[^>]*rel="preload"[^>]*>/g, '')
   .replace(/<link\b[^>]*href="\/styles\.css"[^>]*>/, () => `<meta http-equiv="Content-Security-Policy" content="${policy}">\n<style>${styles}</style>`)
-  .replace(/[ \t]*<script\b[^>]*src="\/(?:client|app|replay)\.js"[^>]*><\/script>/g, '')
+  .replace(/[ \t]*<script\b[^>]*src="\/(?:client|app|replay|qr)\.js"[^>]*><\/script>/g, '')
   .replace('</body>', () => `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`);
 if (!page.includes(policy) || !page.includes('<script>') || /<(?:script|link|img)\b[^>]*\b(?:src|href)=["'](?!data:)/i.test(page)) {
   throw Error('入口模板已变化，请核对样式与脚本是否已全部内嵌');

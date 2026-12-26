@@ -166,7 +166,7 @@ function durationOf(room) {
   if (room.phase === 'intrigue' && room.intrigue.targets.every(id => getPlayer(room,id).simulated)) return 3;
   const solo = room.players.filter(p => !p.simulated).length === 1;
   if (room.autoCollected) return solo ? 3 : 5;
-  if (!solo) return standard;
+  if (!solo||room.options&&['discussion','voting','revote'].includes(room.phase)) return standard;
   if (room.phase === 'discussion') return room.practice && room.difficulty === 'easy' ? 60 : 30;
   if (room.phase === 'day_result') return 6;
   if (room.phase === 'defense' && getPlayer(room, room.council.speaker).simulated) return 3;
@@ -243,6 +243,7 @@ function clearRound(room) {
     player.lobbyReady = !!player.simulated;
     if (room.auto) player.readCard = false;
     player.alive = true;
+    if(player.proxy){delete player.proxy;player.simulated=false;player.lobbyReady=false}
     delete player.farewell;delete player.lastChat;
     delete player.retired;
     player.heroId = null;
@@ -845,8 +846,69 @@ function demoDeclare(room) {
   if (bots[1]) entries.push({player: bots[1], kind: 'vote', target: pick(room.council.duel || active.map(p => p.id))});
   declare(room, entries);
 }
+async function roomPassword(room,value,creating=false){
+ if(creating&&!value||!creating&&!room.lock)return;
+ ensure(typeof value==='string'&&value.length>=4&&value.length<=48,'请输入 4 至 48 位房间口令',403);
+ const salt=creating?uid():room.lock.salt;
+ const bytes=s=>new TextEncoder().encode(s);
+ const key=await crypto.subtle.importKey('raw',bytes(value),'PBKDF2',false,['deriveBits']);
+ const proof=Array.from(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes(salt),iterations:100000},key,256))).join('.');
+ if(creating)room.lock={proof,salt};else ensure(proof===room.lock.proof,'房间口令不正确',403);
+}
+function observer(room){
+ ensure(room.options?.watch&&room.watchKey,'本桌未开放观战',403);
+ return {token:room.watchKey,spectator:true};
+}
+function meetingSettings(room,x){
+ ensure(room.phase==='lobby'&&!room.practice,'只能在多人准备阶段设置');
+ ensure(x&&[30,60,90,120,180].includes(x.talk)&&[20,35,60].includes(x.vote)&&['easy','normal','hard'].includes(x.level)
+ &&['full','short','off'].includes(x.effects),'设置无效');
+ room.options={talk:x.talk,vote:x.vote,watch:x.watch===true,proxy:x.proxy===true&&!!room.auto,ordered:x.ordered===true,effects:x.effects,level:x.level};
+ room.watchKey=room.options.watch?room.watchKey||token():null;
+ room.difficulty=x.level;
+ room.durations.discussion=x.talk;room.durations.voting=x.vote;room.durations.revote=x.vote;
+ for(const p of room.players)if(!p.simulated||p.proxy){p.lobbyReady=false;p.seenAt=Date.now()}
+ room.history=[];
+}
+function floorSeat(room){
+ if(!room.options?.ordered||room.phase!=='discussion')return null;
+ const list=living(room);
+ const elapsed=(room.timerPausedAt||Date.now())-room.phaseStartedAt-room.timerPausedMs;
+ return list[Math.min(list.length-1,Math.floor(Math.max(0,elapsed)*list.length/(room.options.talk*1000)))]?.id;
+}
+function presence(room,auth){
+ if(!room.options||room.practice)return false;
+ const now=Date.now(),me=auth.player;
+ let dirty=false;
+ if(me&&(me.proxy||!me.seenAt||now-me.seenAt>=10000)){
+  me.seenAt=now;dirty=true;
+  if(me.proxy){me.simulated=false;delete me.proxy;log(room,me.name+' 已返回原席。')}
+ }
+ if(room.phase==='lobby'||room.phase==='ended'||!room.options.proxy||room.timerPausedAt)return dirty;
+ for(const p of room.players){
+  if(p.simulated||now-(p.seenAt??room.phaseStartedAt)<60000)continue;
+  p.proxy=true;p.simulated=true;dirty=true;
+  log(room,p.name+' 已离线 60 秒，由演示席临时接管。');
+  if(room.phase==='reading')p.readCard=true;
+  if(p.alive&&room.phase==='night'&&!room.night.ready[p.id])room.night.ready[p.id]=true;
+ }
+ if(dirty&&room.players.some(p=>p.proxy)){
+  if(room.phase==='reading'&&room.players.every(p=>p.readCard))beginNight(room);
+  if(room.phase==='night'&&!room.night.attack){
+   const spies=living(room).filter(p=>p.faction==='spy');
+   if(spies.length&&spies.every(p=>p.simulated)){
+    const target=living(room).find(p=>p.faction==='ally');
+    submitAttack(room,spies[0],{attackTarget:target.id,executor:spies[0].id,expectedAttackRevision:room.night.attackRevision||0});
+   }
+  }
+  if(['voting','revote'].includes(room.phase)&&living(room).some(p=>p.proxy))demoAuto(room);
+  shortenIfCollected(room);
+ }
+ return dirty;
+}
 function authenticate(room, credential) {
   ensure(credential, '请先进入房间', 401);
+  if(room.watchKey&&credential===room.watchKey&&room.options?.watch)return {host:false,player:null,spectator:true};
   if (!room.auto && credential === room.hostToken) return {host: true, player: null};
   const player = room.players.find(player => player.token === credential);
   ensure(player, '席位凭证失效，请重新加入或恢复席位', 401);
@@ -2140,6 +2202,9 @@ function validateStep(room, expected) {
   '对局已进入下一步，请核对当前阶段再操作', 409);
 }
 function action(room, auth, data) {
+  ensure(!auth.spectator,'观战席只读',403);
+  if(room.options?.ordered&&room.phase==='discussion'&&['chat','speak','confront','debate','question','propose'].includes(data.type)&&auth.player?.alive)
+    ensure(floorSeat(room)===auth.player.id,'还没轮到本席发言');
   if (room.auto) ensure(!auth.host && auth.player && !auth.player.simulated, '自动主持房间只能使用自己的玩家席位', 403);
   performAction(room, auth, data);
   if (!room.auto) return;
@@ -2255,6 +2320,18 @@ function performAction(room, auth, data) {
       requireHost();
       fillBots(room);
       break;
+    case 'configure':
+      if(room.auto)requireOwner();else requireHost();
+      return meetingSettings(room,data.options);
+    case 'handover':{
+      requireOwner();const next=getPlayer(room,data.id);
+      ensure(!next.simulated&&next!==auth.player,'请指定另一名真人');
+      room.ownerId=next.id;room.hostName=next.name;return;
+    }
+    case 'depart':{
+      ensure(room.phase==='lobby'&&!room.practice&&auth.player&&auth.player.id!==room.ownerId,'请先移交房主或等到准备阶段');
+      room.players=room.players.filter(p=>p!==auth.player);room.players.forEach((p,i)=>p.seat=i+1);room.history=[];return;
+    }
     case 'kick':
       if (room.auto) {
         requireOwner();
@@ -2340,8 +2417,12 @@ function withReceipt(room, auth, data) {
 // Transports must persist a clock advance before reporting a stale action. A
 // retry whose receipt already exists instead receives the latest room view.
 function advanceRequest(room, auth, data) {
+  ensure(!auth.spectator||!data,'观战席只读',403);
+  const phaseBefore=room.phase;
+  const touched=presence(room,auth);
+  if(room.phase!==phaseBefore)return {late:!!data};
   if (tick(room)) return {late: data != null && !hasReceipt(room, auth, data)};
-  return data == null ? {skip: true} : withReceipt(room, auth, data);
+  return data == null ? {skip: !touched} : withReceipt(room, auth, data);
 }
 function serialize(room, auth) {
   ensure(!room.auto || !auth.host, '自动主持房间没有主持席', 403);
@@ -2353,6 +2434,7 @@ function serialize(room, auth) {
   const players = room.players.map(player => ({
     id: player.id, seat: player.seat, name: player.name, simulated: player.simulated,
     heroId: player.heroId, alive: player.alive,
+    ...(player.proxy?{proxy:true}:{}),...(room.options&&player.seenAt&&Date.now()-player.seenAt>20000?{offline:true}:{}),
     ...(player.retired ? {retired:true} : {}),
     faction: !player.alive || ended || auth.host ? player.faction : null,
     skillUsed: ended || auth.host || player.id === me?.id || heroOf(room, player)?.timing !== 'night' ? player.skillUsed : null,
@@ -2375,6 +2457,7 @@ function serialize(room, auth) {
   return {
     code: room.code, hostName: room.hostName, version: room.version, rulesVersion: rulesOf(room),
     auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice, smartBots: !!room.smartBots,
+    options:room.options,spectator:!!auth.spectator,locked:!!room.lock,
     training:practiceSettings(room),chat:chatView(room,auth),
     lineup:room.lineup || {mode:'classic',ids:[]},
     draft:room.draft ? {picked:room.draft.picked,current:room.players[room.draft.picked.length].id,
@@ -2396,7 +2479,7 @@ function serialize(room, auth) {
       diaochanId: council.diaochanId ?? null, rescueId: council.rescueId ?? null, tallyId: council.tallyId ?? null,
       pacts:council.pacts||[],
       speeches: (council.speeches || []).map(publicSpeech),
-      floor: room.phase === 'discussion' ? council.floor ?? null : null,
+      floor: room.phase === 'discussion' ? floorSeat(room)??council.floor ?? null : null,
       tied: council.tied || [], speaker: council.speaker || null
     } : null,
     isHost: auth.host, you: me ? privatePlayer(me) : null,

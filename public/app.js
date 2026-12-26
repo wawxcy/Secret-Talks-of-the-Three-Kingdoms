@@ -26,7 +26,7 @@ const skillScene = $('#skill-scene');
 let lite=false;
 try{lite=window.localStorage?.getItem('miyi.light')==='1'}catch{}
 const motionQuery=window.matchMedia?.('(prefers-reduced-motion: reduce)');
-const reducedMotion={get matches(){return lite||motionQuery?.matches},addEventListener(...args){motionQuery?.addEventListener?.(...args)}};
+const reducedMotion={get matches(){return lite||['short','off'].includes(state?.options?.effects)||motionQuery?.matches},addEventListener(...args){motionQuery?.addEventListener?.(...args)}};
 let sceneTimer, skillTimer, revealTimer, resumeOnly = false, lastSync = 0, serverOffset = 0;
 let revealTallyId = null, muted = false, guideOff = false, notesVisible = true, notesDealId = null;
 let notes = new Map();
@@ -414,7 +414,7 @@ function playDuel(manual = false) {
   const pair = activeDuel();
   if (!pair || !scene || scene.open || skillScene?.open || confirmResolve || $('#rules')?.open || document.hidden) return;
   const still = reducedMotion?.matches;
-  if (still && !manual) return;
+  if (still && (!manual || state?.options?.effects==='off')) return;
   const dur = SCENE_MS.lv;
   scene.style?.setProperty?.('--scene-dur', `${dur}ms`);
   $('#duel-opponent').textContent = heroName(pair[1]);
@@ -427,7 +427,7 @@ function playDuel(manual = false) {
 function playSkillScene(kind, manual = false, day = null, preview = false) {
   if (!skillScene || skillScene.open || scene?.open || confirmResolve || $('#rules')?.open || document.hidden) return;
   const still = reducedMotion?.matches;
-  if (still && !manual) return;
+  if (still && (!manual || state?.options?.effects==='off')) return;
   const records = state?.voteHistory?.length ? state.voteHistory : (state?.lastVote ? [state.lastVote] : []);
   const vote = day != null ? records.find(r => r.day === day) : state?.lastVote;
   let kicker = '', title = '', quote = '', call = '', theme = '', aria = '', voiceKey = kind, diaoHit = true;
@@ -571,7 +571,8 @@ function receive(next) {
   lastSync = now;
   resumeOnly = document.hidden;
   connected = true;
-  if (prev?.version === next.version) return updateClock();
+  if (prev?.version === next.version && prev.council?.floor===next.council?.floor) return updateClock();
+  if(next.spectator){state=next;return renderGame()}
   if (prev?.stepId !== next.stepId) {
     closeBook();
     pinnedSpeech = null;
@@ -648,6 +649,7 @@ function receive(next) {
   }
 }
 function leave() {
+  $('#meeting-setup')?.remove();
   closeScenes();
   clearTimeout(revealTimer);
   conceal();
@@ -689,6 +691,7 @@ async function act(data, expected, message) {
   try {
     const next = await roomClient.action(active, data, expected);
     if (active !== session) return false;
+    if(next.departed){roomClient.forget(active);leave();return true}
     if (data.type === 'next') lastAdvance = Date.now();
     else if (['demoAuto','demoDeclare','demoDuel','undo','reset'].includes(data.type)) lastAdvance = 0;
     receive(next);
@@ -745,6 +748,7 @@ function renderSolo() {
       <footer class="cover-footer"><span>单人练习 <i></i> 七席陪练</span><span>单人试玩 · V${esc(info.version)}</span></footer>
     </div></div>`;
 }
+const roomPass='<label class="field">临时房间口令（可选）<input name="password" type="password" minlength="4" maxlength="48" autocomplete="off" placeholder="4 至 48 位，请勿复用账号密码"></label>';
 function renderLanding() {
   const room = roomParam();
   const invite = new URLSearchParams(location.search).get('invite');
@@ -762,11 +766,11 @@ function renderLanding() {
     <section class="panel entry-panel"><div class="entry-tabs"><button data-action="tab-create" class="${!joining && !auto ? 'selected' : ''}">人工主持</button><button data-action="tab-auto" class="${auto ? 'selected' : ''}">自动主持</button><button data-action="tab-join" class="${joining ? 'selected' : ''}">凭令入席</button></div>
     ${room ? resumes : ''}${joining ? `<form id="join-form"><label class="field">${joinField}</label>
       <label class="field"><span>你的昵称</span><input name="name" maxlength="18" placeholder="让同桌认出你" autocomplete="nickname" required></label>
-      <button type="submit" class="primary wide">加入会盟 →</button><p class="entry-note">${info.remote ? '用受邀邮箱登录，打开完整链接。' : '请和主持人连接同一局域网。'}加入大家的语音通话后，点击「我已准备」。</p></form>` :
+      ${roomPass}<label><input name="watch" type="checkbox"> 只观战，不占席</label><button type="submit" class="primary wide">加入会盟 →</button><p class="entry-note">${info.remote ? '用受邀邮箱登录，打开完整链接。' : '请和主持人连接同一局域网。'}加入大家的语音通话后，点击「我已准备」。</p></form>` :
     auto ? `<form id="auto-form"><label class="field"><span>你的昵称</span><input name="name" maxlength="18" placeholder="你将成为一号玩家" autocomplete="nickname" required></label>
-      <button type="submit" class="primary wide">创建房间并入席 ↗</button><p class="entry-note">邀请七位朋友，空位可用演示席补齐。你和其他玩家一样只看自己的密令。全员准备后自动发牌。</p></form>` :
+      ${roomPass}<button type="submit" class="primary wide">创建房间并入席 ↗</button><p class="entry-note">邀请七位朋友，空位可用演示席补齐。你和其他玩家一样只看自己的密令。全员准备后自动发牌。</p></form>` :
     `<form id="create-form"><label class="field"><span>主持人称呼</span><input name="hostName" maxlength="18" value="主持人" autocomplete="nickname" required></label>
-      <button type="submit" class="primary wide">创建房间 ↗</button><p class="entry-note">你是第九位主持人，邀请八名玩家入席。<br>提前约好语音通话，网页负责发牌、行动与结算。</p></form>`}
+      ${roomPass}<button type="submit" class="primary wide">创建房间 ↗</button><p class="entry-note">你是第九位主持人，邀请八名玩家入席。<br>提前约好语音通话，网页负责发牌、行动与结算。</p></form>`}
     ${auto ? `<div class="demo-entry"><div><div class="tiny">一个人先当武将</div><div class="tiny muted">你和七个智能推理演示席，自动主持</div></div><button class="secondary small" data-action="create-practice">亲自入席</button></div>` : `<div class="demo-entry"><div><div class="tiny">一个人先走一局</div><div class="tiny muted">八个演示席自动就位，由你主持</div></div><button class="secondary small" data-action="create-demo">单人演示</button></div>`}
     ${room ? '' : resumes}</section></main>${footer()}</div>`;
 }
@@ -812,12 +816,13 @@ async function enterRoom(getSeat, demoDuel = false) {
 document.addEventListener('submit', event => {
   event.preventDefault();
   const form = new FormData(event.target);
-  if (event.target.id === 'create-form') return enterRoom(() => roomClient.create(form.get('hostName'), false));
-  if (event.target.id === 'auto-form') return enterRoom(() => roomClient.createAuto(form.get('name').trim(), false, true));
+  if (event.target.id === 'create-form') return enterRoom(() => roomClient.create(form.get('hostName'), false,form.get('password')));
+  if (event.target.id === 'auto-form') return enterRoom(() => roomClient.createAuto(form.get('name').trim(), false, true,form.get('password')));
   if (event.target.id === 'join-form') return enterRoom(async () => {
     const {code, inviteKey} = parseInvite(form), name = form.get('name').trim();
-    const existing = roomClient.saved().find(s => s.code === code && s.kind === 'player' && s.name === name);
-    return existing || {...await roomClient.join(code, name, inviteKey), name};
+    const spectator=form.has('watch');
+    const existing = !spectator&&roomClient.saved().find(s => s.code === code && s.kind === 'player' && s.name === name);
+    return existing || {...await roomClient.join(code, name, inviteKey,form.get('password'),spectator), name};
   });
 });
 function currentForm() {
@@ -2034,7 +2039,7 @@ function joinHint() {
 function invitePanel() {
   if (!canInvite() || state.phase !== 'lobby' || allDemo()) return '';
   return `<section class="panel invite-panel"><div class="panel-head"><h2>邀群雄入席</h2><span class="room-code">${state.code}</span></div>
-    <p class="section-caption">${joinHint()}</p>${invitations().map((url,i) => `<div class="invite-row"><div class="network-links">${esc(url)}</div><button class="small" data-action="copy-invite" data-index="${i}">复制邀请</button></div>`).join('')}</section>`;
+    <p class="section-caption">${joinHint()}</p>${invitations().map((url,i) => `${qrCode(url)}<div class="invite-row"><div class="network-links">${esc(url)}</div><button class="small" data-action="copy-invite" data-index="${i}">复制邀请</button></div>`).join('')}</section>`;
 }
 async function copyInvite(i) {
   const text = `三国密议 · 会盟令 ${state.code}\n${invitations()[i]}\n${joinHint()}`;
@@ -2189,6 +2194,7 @@ function renderGame() {
   if (!state) return;
   $('#point-menu')?.remove();
   const {phase, code, players, gameNo, day, winner} = state;
+  if(state.spectator){root.innerHTML=watchTable();return}
   if(phase==='draft'){root.innerHTML=draftPanel();updateClock();return;}
   if(phase!=='lobby' || state.training?.mission)selection=null;
   const lobby = phase === 'lobby';
@@ -2215,7 +2221,7 @@ function renderGame() {
     ${result}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel():''}${main}</div>
-    <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
+    <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
   if(winner && state.recap)updateBranch(true);
   if (focusId) $(`[data-field="${focusId}"]`)?.focus({preventScroll:true});
   if (selectedActor) $('#actor-select')?.focus({preventScroll:true});
@@ -2294,6 +2300,7 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if(type==='setup-room')return setupRoom();
   if(type==='dispatch')return showDispatch();
   if(type==='point')return pointSeat(b.dataset.id);
   if(type==='jump')return jumpPanel(b.dataset.id);
@@ -2427,6 +2434,8 @@ document.addEventListener('click', async event => {
   const send = (data, message) => act(data, expected, message);
   const ask = async (title, text, data) => { if (await confirmBox(title, text)) await send(data); };
   switch (type) {
+    case 'depart':return ask('确认离席','原凭证将失效，可凭令重新入席。',{type});
+    case 'handover':return ask('移交房主','继续以普通玩家身份对局。',{type,id:b.dataset.id});
     case 'level':
     case 'mission':
       return send({type:'practiceSettings', difficulty:type === 'level' ? b.dataset.id : state.training.difficulty,
@@ -2503,7 +2512,7 @@ document.addEventListener('click', async event => {
     const ok = await send({type:'night', ...acting, useSkill:used, targets:used ? targets : []}, '个人行动已提交');
     if (ok && !isHost() && epoch === privacyEpoch && step === state?.stepId && secretReveal && !document.hidden) {
       if (used && privateNight(heroId)) {
-        if (reducedMotion?.matches) { sfx.skill(heroId); voice.play(heroId); }
+        if (state.options?.effects!=='off'&&reducedMotion?.matches) { sfx.skill(heroId); voice.play(heroId); }
         else playSkillScene(heroId);
       } else sfx.play('wood');
     }
@@ -2678,4 +2687,47 @@ function showDispatch(){
  seenDispatch=messages.at(-1)?.id;
  const trigger=$('[data-action=dispatch]');if(trigger)trigger.textContent='传书';
  if(!d.open)d.showModal();box.scrollTop=box.scrollHeight;
+}
+
+function qrCode(url){
+ if(typeof InviteQR==='undefined')return '';
+ try{
+  const q=new InviteQR(-1,1);q.addData(url);q.make();const n=q.getModuleCount();let path='';
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))path+='M'+x+' '+y+'h1v1h-1z';
+  return '<details class="scan"><summary>扫码入席</summary><svg width="192" role="img" aria-label="本桌邀请二维码" shape-rendering="crispEdges" viewBox="-4 -4 '+(n+8)+' '+(n+8)+'" style="background:white"><path fill="black" d="'+path+'"/></svg></details>';
+ }catch{return ''}
+}
+function watchTable(){
+ const name=id=>esc(person(id)?.name||'');
+ return '<main class="panel watch"><button data-action="home">离开观战</button><h2>观战 · '+esc(state.phaseName)+'</h2><p>只读席 · '+state.players.length+' / 8 人</p>'+
+ state.players.map(p=>'<p>'+p.seat+' 席 · '+name(p.id)+' '+esc(state.heroes.find(h=>h.id===p.heroId)?.name||'')+(p.alive?'':' · 出局')+(p.faction?(p.faction==='ally'?' · 盟军':' · 内应'):'')+'</p>').join('')+
+ '<h3>公开军议</h3>'+[...(state.council?.speeches||[]),...state.chat.messages].map(m=>'<p>'+name(m.actor)+'　'+esc(m.text||'')+'</p>').join('')+logsPanel()+'</main>';
+}
+function management(){
+ if(solo||state.practice||allDemo())return '';
+ const lobby=state.phase==='lobby',o=state.options,manage=isOwner()||isHost();
+ const notes=state.players.filter(p=>p.proxy||p.offline).map(p=>esc(p.name)+(p.proxy?' · 临时代管':' · 离线')).join('，');
+ return '<section class="panel room-options"><h3>本桌约定</h3><p>'+(state.locked?'口令入席':'凭令入席')+' · '+(o?.watch?'允许观战':'谢绝观战')+' · '+(o?.proxy?'离线 60 秒代管':'断线等候')+'</p>'+
+ (o?'<p>军议 '+o.talk+' 秒 · 投票 '+o.vote+' 秒 · '+(o.ordered?'依次发言':'自由发言')+'</p>':'')+
+ (o?.ordered&&state.council?.floor?'<strong>轮到 '+esc(person(state.council.floor)?.name)+' 发言</strong>':'')+
+ (notes?'<p>'+notes+'</p>':'')+(lobby&&manage?'<button data-action="setup-room">房间设置</button>':'')+
+ (lobby&&!manage?'<button data-action="depart">退出席位</button>':'')+
+ (isOwner()?state.players.filter(p=>!p.simulated&&p.id!==state.you.id).map(p=>'<button class="small" data-action="handover" data-id="'+p.id+'">移交给 '+esc(p.name)+'</button>').join(''):'')+'</section>';
+}
+function setupRoom(){
+ const d=document.createElement('dialog'),o=state.options||{talk:120,vote:35,level:'normal',effects:'full'};
+ d.id='meeting-setup';
+ function pick(key,title,values,labels=values){
+  return '<label class="field">'+title+'<select name="'+key+'">'+values.map((x,i)=>'<option value="'+x+'" '+(x===o[key]?'selected':'')+'>'+labels[i]+'</option>').join('')+'</select></label>';
+ }
+ const flag=(k,title)=>'<label><input type="checkbox" name="'+k+'" '+(o[k]?'checked':'')+'> '+title+'</label>';
+ d.innerHTML='<h2>本桌约定</h2><form>'+pick('talk','军议秒数',[30,60,90,120,180])+pick('vote','投票秒数',[20,35,60])+pick('level','陪练难度',['easy','normal','hard'],['入门','标准','困难'])+pick('effects','演出',['full','short','off'],['完整','精简','关闭'])+flag('watch','允许持令者只读观战')+flag('ordered','按席位平分军议时间')+(state.auto?flag('proxy','离线 60 秒后临时代管'):'')+'<p class="tiny">保存后真人需重新准备。</p><button class="primary">保存设置</button><button type="button">取消</button></form>';
+ d.querySelector('[type=button]').onclick=()=>d.close();
+ d.onclose=()=>d.remove();
+ d.querySelector('form').onsubmit=async e=>{
+  e.preventDefault();e.stopPropagation();const f=new FormData(e.target);
+  const options={...Object.fromEntries(f),talk:+f.get('talk'),vote:+f.get('vote'),watch:f.has('watch'),ordered:f.has('ordered'),proxy:f.has('proxy')};
+  if(await act({type:'configure',options},roomClient.step(state),'设置已生效'))d.close();
+ };
+ document.body.append(d);d.showModal();
 }

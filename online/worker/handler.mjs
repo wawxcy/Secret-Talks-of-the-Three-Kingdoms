@@ -23,10 +23,10 @@ async function limit(db,request,scope,max){
 }
 async function load(db,code){const row=await db.prepare('SELECT state,revision,updated_at FROM rooms WHERE code=?').bind(code).first();requireThat(row&&row.updated_at>Date.now()-EXPIRE_MS,'房间不存在或已过期，请让主持人重新发送邀请',404);return {room:JSON.parse(row.state),revision:row.revision};}
 function auth(request,room){return game.authenticate(room,(request.headers.get('Authorization')||'').replace(/^Bearer /,''));}
-function publicState(room,who){return {...game.serialize(room,who),remote:true,inviteKey:room.inviteKey};}
+function publicState(room,who){return {...game.serialize(room,who),remote:true,inviteKey:who.spectator?undefined:room.inviteKey};}
 async function mutate(db,code,change){
   for(let attempt=0;attempt<16;attempt++){
-    const {room,revision}=await load(db,code);const result=change(room);
+    const {room,revision}=await load(db,code);const result=await change(room);
     if(result.skip)return {room,value:result.value};
     room.version=revision+1;room.updatedAt=Date.now();
     const update=await db.prepare('UPDATE rooms SET state=?,revision=?,updated_at=? WHERE code=? AND revision=?').bind(JSON.stringify(room),room.version,room.updatedAt,code,revision).run();
@@ -47,6 +47,7 @@ async function create(db, data) {
   await db.prepare('DELETE FROM rate_limits WHERE expires_at<?').bind(Date.now() - 600000).run();
   const room = data.auto === true ? game.createAutoRoom(data.hostName, data.practice === true, data.smartBots === true) : game.createRoom(data.hostName);
   room.createReceipt = requestId;
+  await game.roomPassword(room,data.password,true);
   room.inviteKey = hex(24);
   if (!room.auto && data.demo) game.action(room, {host: true, player: null}, {type: 'demoFill'});
 
@@ -94,8 +95,10 @@ async function handle(request,env){
     const [,code,operation]=match;
     if(operation==='join'&&method==='POST'){
       await limit(db,request,'join',60);const data=await readBody(request),rid=entryRequestId(data);
-      const {room,value}=await mutate(db,code,r=>{
+      const {room,value}=await mutate(db,code,async r=>{
         requireThat(typeof data.inviteKey==='string'&&data.inviteKey===r.inviteKey,'邀请链接不完整或已失效，请复制主持人发来的完整链接',403);
+        await game.roomPassword(r,data.password);
+        if(data.spectator===true)return {skip:true,value:game.observer(r)};
         r.joinReceipts ??= {};
         const previous = r.joinReceipts[rid];
         if (previous) {
@@ -105,13 +108,14 @@ async function handle(request,env){
         }
         const p=game.addPlayer(r,data.name);r.joinReceipts[rid]=p.id;return {value:p};
       });
-      return respond(201,{code:room.code,token:value.token,kind:'player',playerId:value.id});
+      return respond(201,{code:room.code,token:value.token,kind:value.spectator?'spectator':'player',playerId:value.id});
     }
     if ((!operation && method === 'GET') || (operation === 'action' && method === 'POST')) {
       const data = operation ? await readBody(request) : undefined;
       // Read, check time, and advance at most once per revision across simultaneous requests.
       const {room, late} = await mutate(db, code, current => game.advanceRequest(current, auth(request, current), data));
       requireThat(!late, '倒计时已结束，请核对当前阶段再操作', 409);
+      if(data?.type==='depart')return respond(200,{departed:true});
       return respond(200,publicState(room,auth(request,room)));
     }
   }

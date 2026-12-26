@@ -13,6 +13,7 @@ const routes = {
   '/faces1.webp':['faces1.webp','image/webp'],
   '/faces2.webp':['faces2.webp','image/webp'],
   '/': ['index.html', 'text/html; charset=utf-8'],
+  '/qr.js': ['qr.js', 'text/javascript; charset=utf-8'],
   '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
   '/replay.js': ['replay.js','text/javascript; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
@@ -91,10 +92,12 @@ function roomState(code, token, data) {
   if (!result.skip) commit(room);
   // An expired timer advances the room even when this particular action was too late.
   if (result.late) throw new game.GameError('倒计时已结束，请核对当前阶段再操作', 409);
+  if(data?.type==='depart')return {departed:true};
   return {...game.serialize(room, game.authenticate(room, token)), remote: false};
 }
 
-function createRoom(data) {
+async function createRoom(data) {
+  const lock={};await game.roomPassword(lock,data.password,true);
   const requestId = entryRequestId(data);
   if (requestId) {
     const previous = [...rooms.values()].find(room => room.createReceipt === requestId);
@@ -102,6 +105,7 @@ function createRoom(data) {
   }
   if (rooms.size >= 100) throw new game.GameError('本机房间数量已达上限，请清理历史存档');
   const room = data.auto === true ? game.createAutoRoom(data.hostName, data.practice === true, data.smartBots === true) : game.createRoom(data.hostName);
+  room.lock=lock.lock;
   room.code = newCode();
   room.createReceipt = requestId;
   if (!room.auto && data.demo) game.action(room, {host: true, player: null}, {type: 'demoFill'});
@@ -109,7 +113,9 @@ function createRoom(data) {
   return room;
 }
 
-function joinRoom(code, data) {
+async function joinRoom(code, data) {
+  await game.roomPassword(getRoom(code),data.password);
+  if(data.spectator===true)return game.observer(getRoom(code));
   const requestId = entryRequestId(data);
   const room = structuredClone(getRoom(code));
   room.joinReceipts ??= {};
@@ -131,15 +137,15 @@ const server=http.createServer(async(req,res)=>{
     const u=new URL(req.url,'http://localhost');
     if(u.pathname==='/api/info'&&req.method==='GET')return reply(res,200,{name:'三国密议',version,remote:false,port:server.address().port,addresses:addresses()});
     if(u.pathname==='/api/rooms'&&req.method==='POST'){
-      const r = createRoom(await body(req));
+      const r = await createRoom(await body(req));
       return reply(res,201,game.creatorSeat(r));
     }
     const match=u.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})(?:\/(join|action))?$/);
     if(match){
       const [,code,operation]=match;
       if(operation==='join'&&req.method==='POST'){
-        const player = joinRoom(code, await body(req));
-        return reply(res, 201, {code, token: player.token, kind: 'player', playerId: player.id});
+        const player = await joinRoom(code, await body(req));
+        return reply(res, 201, {code, token: player.token, kind: player.spectator?'spectator':'player', playerId: player.id});
       }
       const authToken=(req.headers.authorization||'').replace(/^Bearer /,'');
       if (!operation && req.method === 'GET') return reply(res, 200, roomState(code, authToken));
