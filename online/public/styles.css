@@ -995,3 +995,5 @@
  .layout[data-table=true] .war-table{border-radius:30% / 14%;box-shadow:inset 0 0 0 4px #201811,inset 0 0 0 6px #946c37,inset 0 0 72px #120c05}
 }
 @media(max-width:650px){.war-dock{width:calc(100% - 12px);justify-content:space-evenly}.war-dock button{padding:9px 3px;font-size:clamp(11px,3vw,14px)}.wrap:has(.war-dock) .topbar{margin-bottom:6px}.layout[data-table=true] .main-stack>.round-panel{order:-5}.layout[data-table=true] .statement-fields{grid-template-columns:1fr 1fr}}
+
+#dispatch{width:min(440px,100vw);max-width:100vw;min-height:100dvh;max-height:100dvh;margin:0 0 0 auto;padding:20px;background:#151c19;color:#edd9af;line-height:1.65;overflow-wrap:anywhere}#dispatch .mail-list{height:38dvh;overflow:auto;margin-block:10px}#dispatch article{padding:10px;background:#242a22;border-left:2px solid #b79a59;margin-bottom:6px}#dispatch p{margin:4px 0}#dispatch small{color:#c9b88d}#dispatch textarea{width:100%;min-height:75px;background:#0f1512;border:1px solid #8e764b;color:#ffe1b5;padding:10px;font:15px inherit}#dispatch select{width:100%;min-width:0}

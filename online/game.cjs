@@ -191,7 +191,7 @@ function tick(room) {
 
 // Only game state travels backwards. Storage revisions, invitation and request receipts survive undo.
 const SNAPSHOT_FIELDS = [
-  'draft','lineup','intrigue','legacyWindow','extraEvents',
+  'chat','muted','draft','lineup','intrigue','legacyWindow','extraEvents',
   'councilHistory',
   'phase', 'phaseStartedAt', 'timerPausedAt', 'timerPausedMs', 'day', 'gameNo', 'players',
   'logs', 'night', 'council', 'lastVote', 'voteHistory', 'declarations', 'nightHistory', 'winner', 'rulesVersion', 'dealId', 'botMemory'
@@ -222,6 +222,7 @@ function clearRound(room) {
   room.rulesVersion = RULES;
   room.dealId = null;
   room.winner = null;
+  room.chat=[];room.muted=[];
   room.day = 0;
   room.logs = [];
   room.night = null;
@@ -236,6 +237,7 @@ function clearRound(room) {
     player.lobbyReady = !!player.simulated;
     if (room.auto) player.readCard = false;
     player.alive = true;
+    delete player.farewell;delete player.lastChat;
     delete player.retired;
     player.heroId = null;
     player.faction = null;
@@ -597,7 +599,7 @@ function resolveNight(room, {saveNight = true} = {}) {
   });
   if (protectedId === target.id) log(room, '昨夜无人阵亡。');
   else {
-    victim.alive = false;
+    victim.alive = false;victim.farewell=Date.now()+15000;
     const reason = rescued ? '赵云发动龙胆，代' + heroTitle(room,target.id) + '阵亡' : victim.name + '（' + heroTitle(room,victim.id) + '）阵亡';
     log(room, '昨夜 ' + reason + '，阵营为' + (victim.faction === 'ally' ? '盟军' : '内应') + '。请留 15 秒遗言。');
   }
@@ -643,7 +645,7 @@ function finalizeExile(room, replacement = null) {
     const candidate = getPlayer(room, record.candidate);
     const player = replacement || candidate;
     player.alive = false;
-    record.executed = player.id;
+    record.executed = player.id;player.farewell=Date.now()+15000;
     record.saved = replacement ? candidate.id : null;
     if (replacement && room.council) room.council.rescueId = uid();
     const event = replacement ? `${player.name} 发动「共患难」，代 ${candidate.name} 出局` : `${player.name} 被放逐`;
@@ -2139,6 +2141,33 @@ function action(room, auth, data) {
   else if (room.phase === 'reading' && room.players.every(p => p.readCard)) beginNight(room);
   else shortenIfCollected(room);
 }
+function chatModes(room,p){
+ if(!p||['ended','draft','lobby','reading'].includes(room.phase))return [];
+ if(!p.alive)return p.farewell?['farewell','gallery']:['gallery'];
+ if(room.phase==='night')return p.faction==='spy'?['spy']:[];
+ if(['discussion','defense'].includes(room.phase))return ['open'];
+ return [];
+}
+function chatView(room,auth){
+ const p=auth.player,modes=chatModes(room,p);
+ const messages=(room.chat||[]).filter(m=>m.channel==='open'||m.channel==='farewell'||modes.includes(m.channel));
+ return {modes,messages,muted:room.muted||[],until:p?.farewell||0};
+}
+function chatSend(room,p,data){
+ const {channel,text,ref,mention}=data;
+ ensure(channel!=='farewell'||p.farewell>Date.now(),'遗言时间已结束');
+ ensure(!p.simulated&&chatModes(room,p).includes(channel),'此时不能向该频道发言',403);
+ ensure(!room.muted?.includes(p.id),'你已被禁言',403);
+ ensure(typeof text==='string'&&text.trim()&&text.length<=160,'请输入 1 至 160 个字符');
+ ensure(!p.lastChat||Date.now()-p.lastChat>=1500,'发言太快，请稍候');
+ const cited=ref&&room.chat?.find(m=>m.id===ref&&m.channel===channel);
+ ensure(!ref||cited,'引用已失效');
+ if(mention)getPlayer(room,mention);
+ const entry={id:uid(),day:room.day,actor:p.id,text:text.trim(),channel,at:Date.now(),
+  mention:mention||null,quote:cited?{actor:cited.actor,text:cited.text.slice(0,70)}:null};
+ p.lastChat=entry.at;if(channel==='farewell')delete p.farewell;
+ room.chat=[...(room.chat||[]),entry].slice(-160);
+}
 function performAction(room, auth, data) {
   const requireHost = () => ensure(auth.host, '只有主持人可以执行此操作', 403);
   const requireOwner = () => ensure(room.auto && room.ownerId === auth.player?.id, '只有自动主持房间的房主可以执行此操作', 403);
@@ -2178,6 +2207,14 @@ function performAction(room, auth, data) {
       break;
     case 'question': return questionBot(room, seat(), data.speechId, data.move);
     case 'suspect': return submitSuspicion(room,seat(),data.target);
+    case 'chat':ensure(!auth.host&&!data.actAs,'请本人发言');return chatSend(room,seat(),data);
+    case 'muteSeat':{
+      if(room.auto)requireOwner();else requireHost();getPlayer(room,data.target);
+      ensure(typeof data.on==='boolean','无效禁言设置');
+      room.muted=(room.muted||[]).filter(id=>id!==data.target);
+      if(data.on)room.muted.push(data.target);
+      return;
+    }
     case 'propose':return propose(room,seat(),data);
     case 'answerPact':return answerPact(room,room.council?.pacts?.find(x=>x.id===data.id),seat(),data.accept);
     case 'debate':return debate(room,seat(),data);
@@ -2332,7 +2369,7 @@ function serialize(room, auth) {
   return {
     code: room.code, hostName: room.hostName, version: room.version, rulesVersion: rulesOf(room),
     auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice, smartBots: !!room.smartBots,
-    training:practiceSettings(room),
+    training:practiceSettings(room),chat:chatView(room,auth),
     lineup:room.lineup || {mode:'classic',ids:[]},
     draft:room.draft ? {picked:room.draft.picked,current:room.players[room.draft.picked.length].id,
       choices:auth.host || me?.id===room.players[room.draft.picked.length].id ? room.draft.choices : []} : null,

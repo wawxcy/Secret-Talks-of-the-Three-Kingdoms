@@ -542,6 +542,7 @@ $('#confirm-ok').onclick = () => finishConfirm(true);
 $('#confirm-dialog').addEventListener('cancel', () => finishConfirm(false));
 
 function conceal() {
+  $('#dispatch')?.remove();
   closeBook();
   privacyEpoch++;
   if (confirmResolve) finishConfirm(false);
@@ -606,6 +607,8 @@ function receive(next) {
     if(next.lastVote?.pacts?.some(p=>p.broken)&&!prev?.lastVote?.pacts)sfx.play('drum');
     if(next.council?.pacts?.some(p=>p.status==='sealed'&&!prev?.council?.pacts?.some(q=>q.id===p.id&&q.status==='sealed')))sfx.play('wood');
   }
+  if(next.dealId!==prev?.dealId){silenced.clear();seenDispatch=null}
+  if(next.phase!==prev?.phase)$('#dispatch')?.remove();
   const newest = next.council?.speeches?.at(-1);
   if (next.phase === 'discussion' && (newest?.replyTo || newest?.respondsTo || newest?.intent) &&
       newest.id !== prev?.council?.speeches?.at(-1)?.id) pinnedSpeech = newest.id;
@@ -613,6 +616,7 @@ function receive(next) {
   state = next;
   renderGame();
   if($('#intel-book')?.open)openBook();
+  if($('#dispatch')?.open)showDispatch();
   if (live && prev?.dealId === next.dealId && !reducedMotion?.matches) {
     for (const seat of next.players) {
       if (!seat.alive && prev?.players.find(p => p.id === seat.id)?.alive) {
@@ -710,6 +714,7 @@ function header(inRoom = false) {
     <div class="top-actions"><span class="tag">${mode} · V${version}</span>
     <button class="secondary small sfx-btn${muted ? ' muted-off' : ''}" data-action="toggle-sfx" aria-pressed="${!muted}" title="${muted ? '开启氛围音效' : '关闭氛围音效'}">${muted ? '静音' : '音效'}</button>
     ${inRoom && state.you && state.dealId && !isHost() && !['reading','ended'].includes(state.phase)?'<button class="small secondary book-opener" data-action="book">军情簿</button>':''}
+    ${inRoom&&state.chat&&!['reading','lobby'].includes(state.phase)?'<button class="secondary small" data-action="dispatch">传书'+unreadDispatch()+'</button>':''}
     <button class="secondary small" data-action="gallery">图鉴</button>
     <button class="secondary small" data-action="mix" aria-label="分轨音量">音量</button>
     ${!inRoom || (state.phase === 'ended' && !isHost()) ? '<button class="secondary small" data-action="career">战绩</button>' : ''}
@@ -2217,6 +2222,7 @@ function renderGame() {
   updateClock();
 }
 function updateClock() {
+  if($('#dispatch')?.open && $('#mail-channel')?.querySelector('option[value=farewell]')&&state?.chat?.until<=Date.now()+serverOffset)showDispatch();
   if (!state || !$('#clock')) return;
   score.sync();
   followFloor();
@@ -2288,6 +2294,7 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if(type==='dispatch')return showDispatch();
   if(type==='point')return pointSeat(b.dataset.id);
   if(type==='jump')return jumpPanel(b.dataset.id);
   if(type==='learn')return teach(0);
@@ -2622,4 +2629,53 @@ function pointSeat(id){
   renderGame();jumpPanel(dest);
  };
  document.body.append(menu);menu.showModal();
+}
+
+const silenced=new Set();
+let seenDispatch=null;
+const channelName={open:'军议 · 全桌',spy:'内应密谈 · 仅存活内应',gallery:'观战 · 出局席',farewell:'遗言 · 全桌可见'};
+function unreadDispatch(){
+ const lines=state.chat.messages.filter(m=>!silenced.has(m.actor));
+ const count=lines.slice(lines.findIndex(m=>m.id===seenDispatch)+1).filter(m=>m.actor!==state.you?.id).length;
+ return count?' · '+count:'';
+}
+function showDispatch(){
+ const {messages,muted,until}=state.chat;
+ const modes=state.chat.modes.filter(k=>k!=='farewell'||until>Date.now()+serverOffset);
+ let d=$('#dispatch');
+ if(!d){
+  d=document.createElement('dialog');d.id='dispatch';document.body.append(d);
+  d.innerHTML='<div class="panel-head"><h2>军中传书</h2><button class="secondary small" id="mail-close">收起</button></div><div class="mail-list"></div><div id="mail-compose"></div><p id="mail-error" role="status"></p><details><summary>管理发言</summary><div id="mail-controls"></div></details>';
+  d.querySelector('#mail-close').onclick=()=>d.close();
+  d.addEventListener('close',()=>d.remove());
+  d.onclick=async e=>{
+   const b=e.target.closest('button');if(!b)return;
+   const {mute,hide,quick,quote}=b.dataset;
+   if(hide){silenced.has(hide)?silenced.delete(hide):silenced.add(hide);return showDispatch()}
+   if(mute)return act({type:'muteSeat',target:mute,on:!state.chat.muted.includes(mute)},roomClient.step(state));
+   if(quick){$('#mail-body').value=quick;$('#mail-body').focus()}
+   if(quote){const m=state.chat.messages.find(m=>m.id===quote);if(!m)return;
+    $('#mail-channel').value=m.channel;d.dataset.ref=quote;$('#mail-reply').textContent='引用 '+heroName(m.actor)+' · '+m.text.slice(0,38)+' ×'}
+   if(b.id==='mail-reply'){d.dataset.ref='';b.textContent=''}
+   if(b.id==='mail-send'){
+    const field=$('#mail-body'),channel=$('#mail-channel').value;
+    const ok=await act({type:'chat',text:field.value,mention:$('#mail-to').value,ref:d.dataset.ref,channel},roomClient.step(state));
+    if(!d.open)return;
+    $('#mail-error').textContent=ok?'':'请检查发言权限、字数或稍后再试。';
+    if(ok){field.value='';d.dataset.ref='';if($('#mail-reply'))$('#mail-reply').textContent=''}
+   }
+  };
+ }
+ const w=d.querySelector('#mail-compose'),mode=modes.join('/')+muted.includes(state.you?.id);
+ if(mode!==w.dataset.mode){
+  w.dataset.mode=mode;d.dataset.ref='';
+  w.innerHTML=muted.includes(state.you?.id)?'主持人已禁言本席。':!modes.length?'当前仅可阅读。':'<div class="selection-row"><select id="mail-channel" aria-label="频道">'+modes.map(k=>'<option value="'+k+'">'+channelName[k]+'</option>').join('')+'</select><select id="mail-to" aria-label="提及">'+optionList(state.players.map(p=>p.id),'','@ 武将')+'</select></div><div class="moves">'+['抱拳 · 在下愿闻其详。','拍案 · 此言荒谬！','怀疑 · 阁下所言疑点颇多。','赞同 · 正合我意。','催促 · 军情紧急！','挑衅 · 敢当面对质吗？'].map(t=>'<button class="ask" data-quick="'+t+'">'+t.split(' ')[0]+'</button>').join('')+'</div><button class="text-button" id="mail-reply"></button><textarea id="mail-body" maxlength="160" placeholder="每封最多 160 字，间隔 1.5 秒"></textarea><button class="primary wide" id="mail-send">发出</button>';
+  if($('#mail-channel'))$('#mail-channel').onchange=()=>{d.dataset.ref='';$('#mail-reply').textContent='';$('#mail-body').value=''};
+ }
+ const box=d.querySelector('.mail-list');
+ box.innerHTML=messages.filter(m=>!silenced.has(m.actor)).map(m=>'<article><small>第'+m.day+'日 · '+channelName[m.channel]+'</small><p><b>'+esc(heroName(m.actor))+'</b> '+(m.mention?'@'+esc(heroName(m.mention))+' ':'')+esc(m.text)+'</p>'+(m.quote?'<small>引 '+esc(heroName(m.quote.actor))+'「'+esc(m.quote.text)+'」</small>':'')+(modes.includes(m.channel)&&$('#mail-channel')?'<button class="text-button" data-quote="'+m.id+'">引用</button>':'')+'</article>').join('')||'<p>暂无来信</p>';
+ $('#mail-controls').innerHTML=state.players.filter(p=>p.id!==state.you?.id).map(p=>'<p>'+esc(heroName(p.id))+' <button class="secondary small" data-hide="'+p.id+'">'+(silenced.has(p.id)?'取消屏蔽':'屏蔽')+'</button>'+(isOwner()||isHost()?'<button class="secondary small" data-mute="'+p.id+'">'+(muted.includes(p.id)?'解除禁言':'禁言')+'</button>':'')+'</p>').join('');
+ seenDispatch=messages.at(-1)?.id;
+ const trigger=$('[data-action=dispatch]');if(trigger)trigger.textContent='传书';
+ if(!d.open)d.showModal();box.scrollTop=box.scrollHeight;
 }
