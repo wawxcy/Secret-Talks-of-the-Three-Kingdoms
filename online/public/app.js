@@ -988,6 +988,7 @@ function orderForm(a, f) {
     <div class="order-bottom"><span class="tiny muted">${hint}</span><button data-action="declare" ${ready ? '' : 'disabled'}>公开立状</button></div></div>`;
 }
 function actualWords(v) {
+  if(v.reason==='feint')return '声东击西 · 免评';
   if (v.reason === 'forced') return '未交选票，主持人按弃票结算';
   if (['vote','abstain'].includes(v.kind)) {
     const actual = v.actual ? `首投${heroName(v.actual)}` : '首投弃票';
@@ -1018,7 +1019,7 @@ function treaties(){
  const entries=pacts.map(x=>'<div class="parchment '+x.status+'"><b>'+esc(heroName(x.actor))+'</b>'+(x.peer?' 邀 '+esc(heroName(x.peer)):'')+' · '+treatyNames[x.kind].split(' · ')[0]+' · '+esc(heroName(x.target))+
  (can&&x.status==='pending'&&x.peer===me?'<div class="moves"><button class="ask" data-action="seal" data-id="'+esc(x.id)+'">应允</button><button class="ask" data-action="refuse" data-id="'+esc(x.id)+'">婉拒</button></div>':' <b>'+({sealed:'已立约',refused:'谢绝',pending:'待答复'})[x.status]+'</b>')+'</div>').join('');
  const ids=alive().map(p=>p.id).filter(id=>id!==me);
- const form=can&&myTurns().length<(state.turnLimit||3)&&pacts.filter(x=>x.actor===me).length<(state.treatyLimit||1)?'<div class="pact-form"><select aria-label="提议" data-field="pactKind">'+Object.entries(treatyNames).map(([k,v])=>'<option value="'+k+'" '+(k===kind?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
+ const form=can&&!state.council.cards?.some(x=>x.key==='block'&&!x.denied&&x.ids[0]===me)&&myTurns().length<(state.turnLimit||3)&&pacts.filter(x=>x.actor===me).length<(state.treatyLimit||1)?'<div class="pact-form"><select aria-label="提议" data-field="pactKind">'+Object.entries(treatyNames).map(([k,v])=>'<option value="'+k+'" '+(k===kind?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
  (kind==='vouch'?'':'<select aria-label="邀请谁" data-field="pactPeer">'+optionList(ids,f.pactPeer,'邀请谁')+'</select>')+
  '<select aria-label="针对谁" data-field="pactTarget">'+optionList(ids,f.pactTarget,'针对谁')+'</select><button class="secondary" data-action="propose">公开提议</button></div><small>每次提议占一次发言。应允免费，首投可反悔，锁票后核对。</small>':'';
  return entries||form?'<section class="panel diplomacy"><div class="panel-head"><h2>合纵连横</h2><span class="tag">公开盟约</span></div>'+entries+form+'</section>':'';
@@ -1187,7 +1188,8 @@ function promiseState(order){
   }
   if(!v)return '待开票';
   if(v.forced?.includes(order.actor) || (v.duel && order.target && !v.duel.includes(order.target)))return '免评';
-  if(v.fog)return '雾中待揭';
+  if(v.cards?.some(x=>x.actor===order.actor&&x.key==='feint'))return '锦囊免评';
+  if(v.fog||v.ballots.some(b=>b.voter===order.actor&&b.masked))return '暂未揭晓';
   return v.ballots.find(b=>b.voter===order.actor)?.originalTarget===order.target?'履约':'改投';
 }
 function relations(focus){
@@ -1363,7 +1365,7 @@ function actionPanel() {
   const prefix = isHost() ? `<label class="field"><span>选择要代操作的席位</span><select id="actor-select">${optionList(state.players.map(p => p.id), actorId, '选择一名武将')}</select></label>` : '';
   const a = actor(), p = person(a?.id), h = getHero(a?.heroId);
   const hidden = !isHost() && state.phase === 'night' && !secretReveal;
-  const body = hidden || !a ? '' : actorActions(a, p, h);
+  const body = hidden || !a ? '' : kitPanel(a,p)+actorActions(a, p, h);
   if (!prefix && !body) return '';
   return `<section class="panel" id="action-panel"><div class="panel-head"><h2>${isHost() ? '主持人代操作' : '你的行动'}</h2>${p ? `<span class="tag">${p.seat} 号席 · ${h.name}</span>` : ''}</div>
     ${prefix}${body}${isHost() && a ? messages(a) : ''}</section>`;
@@ -2128,7 +2130,7 @@ function votingResult() {
     const weight = ballot.weight === 2 ? `<span class="ledger-weight">${ballot.finalTarget ? '挟令 ×2' : '挟令未计票'}</span>` : '';
     return `<tr style="--row:${idx}">
       <th scope="row">${heroName(ballot.voter)}<small>${esc(voter?.name)}</small></th>
-      <td>${vote.fog?'暂隐':choice(target, vote.forced?.includes(ballot.voter))}${vote.swap ? '' : weight}</td>
+      <td>${vote.fog||ballot.masked?'暂隐':choice(target, vote.forced?.includes(ballot.voter))}${vote.swap ? '' : weight}</td>
       ${vote.swap ? `<td class="${target !== ballot.finalTarget ? 'changed' : ''}">${choice(ballot.finalTarget)}${weight}</td>` : ''}
       ${runoff ? `<td>${choice(secondVotes.get(ballot.voter), runoff.forced?.includes(ballot.voter))}</td>` : ''}
     </tr>`;
@@ -2593,6 +2595,7 @@ document.addEventListener('click', async event => {
     case 'mission':
       return send({type:'practiceSettings', difficulty:type === 'level' ? b.dataset.id : state.training.difficulty,
         mission:type === 'mission' ? b.dataset.id : state.training.mission});
+    case 'kits':return send({type,on:!state.kits});
     case 'events':return send({type,mode:b.dataset.mode,keys:Array.from(document.querySelectorAll('.omen-pool input:checked'),e=>e.value)},'已调整玩法');
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
     case 'answerScheme':return send({type,id:b.dataset.id,accept:b.dataset.answer==='yes'});
@@ -2663,6 +2666,8 @@ document.addEventListener('click', async event => {
   if (!a) return;
   const f = currentForm(), h = getHero(a.heroId), acting = isHost() ? {actAs:a.id} : {};
   const targets = h.type === 'none' ? [] : [f.target1, f.target2].filter(Boolean);
+  if(type==='card')return send({type,...acting,ids:Array.from(document.querySelectorAll('.kit-choice'),s=>s.value)},'锦囊已发动');
+  if(type==='cardAnswer')return send({type,...acting,stance:Number(b.dataset.n)});
   if (type === 'submit-night') {
     const used = !!f.useSkill, heroId = h.id, epoch = privacyEpoch, step = state.stepId;
     const ok = await send({type:'night', ...acting, useSkill:used, targets:used ? targets : []}, '个人行动已提交');
@@ -2957,7 +2962,7 @@ function weatherSettings(){
  if(!state.eventList||state.training?.mission)return '';
  const mode=state.events.mode,keys=state.events.keys;
  const options=Object.entries(state.eventList).map(([key,[name,text]])=>'<label><input type="checkbox" value="'+key+'" '+(keys.includes(key)?'checked':'')+'> '+name+'<small>'+text+'</small></label>').join('');
- return '<section class="panel weather-setup"><h3>战场风云 · '+({classic:'经典模式',storm:'风云模式',custom:'自定义'})[mode]+'</h3><p class="tiny">每局最多两次，不重复。单人挑战沿用原关卡规则。</p>'+
+ return '<section class="panel weather-setup"><h3>秘密锦囊 · '+(state.kits?'已启用':'未启用')+'</h3><p>每席一张，军议时使用。无懈可击自动生效。</p>'+(isHost()||isOwner()?'<button data-action="kits">'+(state.kits?'关闭':'开启')+'锦囊</button>':'')+'<h3>战场风云 · '+({classic:'经典模式',storm:'风云模式',custom:'自定义'})[mode]+'</h3><p class="tiny">每局最多两次，不重复。单人挑战沿用原关卡规则。</p>'+
  (isHost()||isOwner()?'<div class="button-row"><button data-action="events" data-mode="classic">经典模式</button><button data-action="events" data-mode="storm">风云模式</button></div><details class="omen-pool"><summary>自选事件</summary>'+options+'<button data-action="events" data-mode="custom">应用所选</button></details>':keys.map(k=>state.eventList[k][0]).join(' · '))+'</section>';
 }
 function weatherCard(){
@@ -3020,4 +3025,14 @@ function decisionTrace(){
   else if(v.pacts?.some(x=>x.broken))add('盟约生变');
  }
  return notable.length?'<nav class="decision-trace" aria-label="关键决策直达票簿">'+notable.slice(-3).join('')+'</nav>':'';
+}
+
+function kitPanel(a,p){
+ if(!p?.alive||!a.card||state.phase!=='discussion')return '';
+ const ask=state.council.cards?.find(x=>x.key==='press'&&!x.denied&&x.ids[0]===a.id&&!x.answered);
+ const {key,spent,info:[title,text,count]}=a.card;
+ const ids=state.players.filter(x=>x.alive&&x.id!==a.id).map(x=>x.id);
+ const form=Array.from({length:count},(_,n)=>'<select class="kit-choice" aria-label="锦囊目标'+(n+1)+'">'+optionList(ids,'',key==='press'?(n?'被评价者':'请谁表态'):'选择第'+(n+1)+'席')+'</select>').join('');
+ return (ask?'<div class="notice">借刀杀人 · 对'+heroName(ask.ids[1])+'的态度<div class="button-row">'+['信任','保留','怀疑'].map((t,i)=>'<button data-action="cardAnswer" data-n="'+(i-1)+'">'+t+'</button>').join('')+'</div></div>':'')+
+ (spent?'<p class="tiny">锦囊已于第 '+spent+' 日使用</p>':'<details class="kit"><summary>拆开本席锦囊</summary><b>'+title+'</b><p>'+text+'</p>'+(key==='ward'?'自动生效':form+'<button data-action="card">发动'+title+'</button>')+'</details>');
 }

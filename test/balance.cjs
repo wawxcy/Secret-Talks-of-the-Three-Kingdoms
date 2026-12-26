@@ -92,6 +92,7 @@ function play(index) {
   const send = (type, data={}) => game.action(room,auth,{type,...data});
   const view = () => game.serialize(room,auth);
   send('practiceSettings',{difficulty,mission});
+  if(process.argv.includes('kits'))send('kits',{on:true});
   if(process.argv.includes('storm'))send('events',{mode:'storm'});
   if(mode.includes('+'))send('lineup',{mode:'custom',ids:mode.split('+')});
   if(mode==='random'||mode==='draft')send('lineup',{mode});
@@ -152,6 +153,8 @@ function play(index) {
         isolated=true;stats.isolated=(stats.isolated||0)+1;
       }
       if (alive) {
+        if(me.card&&!me.card.spent&&['watch','veil','press','block','rest'].includes(me.card.key)&&ranked.length>=me.card.info[2])
+          send('card',{ids:ranked.slice(0,me.card.info[2])});
         if(!me.skillUsed && me.heroId==='zhou'){send('skill',{targets:ranked.slice(0,2)});continue;}
         if (!me.skillUsed && me.heroId === 'lv' && (v.day > 1 || mission === 'duel'||mission==='hulao')) send('skill',{targets:[target]});
         if (!me.skillUsed && me.heroId === 'cao') send('skill');
@@ -161,7 +164,7 @@ function play(index) {
           const line=v.council.speeches.find(l=>l.actor!==me.id&&v.players.some(p=>p.id===l.actor&&p.alive));
           if(line)send('debate',{id:line.id,move:['audit','press','back'][index%3]});
           const peer=ranked.find(id=>id!==preferred);
-          if(preferred&&peer)send('propose',{kind:'joint',peer,target:preferred});
+          if(preferred&&peer&&!v.council.cards.some(c=>c.key==='block'&&!c.denied&&c.ids[0]===me.id))send('propose',{kind:'joint',peer,target:preferred});
         }
         send('speak',{intent:'rally',target:preferred});
         stats.talks++;
@@ -193,6 +196,15 @@ function play(index) {
     assert.equal(game.tick(room),true,'timer ' + index + ' ' + v.phase);
   }
   const end = view();
+  if(process.argv.includes('kits')){
+   assert.equal(new Set(room.players.map(p=>p.card.key)).size,8);
+   const seen=new Set();
+   for(const v of end.voteHistory)for(const c of v.cards||[]){
+    assert(!seen.has(c.actor));seen.add(c.actor);
+    const totals=stats.kits??={};totals[c.key]=(totals[c.key]||0)+1;
+    if(c.denied){assert(!seen.has(c.denied));seen.add(c.denied);totals.ward=(totals.ward||0)+1}
+   }
+  }
   if(process.argv.includes('storm')){
    assert(end.omens.length<=2);assert.equal(new Set(end.omens.map(e=>e.key)).size,end.omens.length);
    stats.events??={};

@@ -220,6 +220,69 @@ function undo(room) {
   room.stepId = uid();
   log(room, '主持人撤销了上一步，请以当前战况为准。');
 }
+const CARDS={
+ veil:['瞒天过海','首投个人明细次日揭晓',0],watch:['隔岸观火','密查两席首投是否同投一人',2],
+ feint:['声东击西','今日投票军令状免于违约评判',0],press:['借刀杀人','请第一席公开表态对第二席的看法',2],
+ reply:['反客为主','被当面质询后，免费反问对方一次',0],ward:['无懈可击','自动抵消一次针对你的锦囊',0],
+ rest:['以逸待劳','今日多一次发言',0],block:['釜底抽薪','禁止一席今日新提盟约',1]
+};
+function issueCards(r){
+ if(!r.kits||r.mission)return;
+ const deck=shuffle(Object.keys(CARDS));
+ for(const p of r.players)p.card={key:deck.pop(),spent:0};
+}
+function trickToday(r,key,id){
+ return r.council?.cards?.find(c=>c.key===key&&!c.denied&&c.day===r.day&&(!id||c.actor===id));
+}
+function cardLine(r,p,target,text,stance=0){
+ r.council.speeches.push({id:uid(),day:r.day,kind:'discussion',actor:p.id,target,text,stance});
+}
+function answerCard(r,p,stance){
+ const c=r.council?.cards?.find(x=>!x.denied&&x.key==='press'&&x.ids[0]===p.id&&!x.answered);
+ ensure(r.phase==='discussion'&&c&&p.alive&&[-1,0,1].includes(stance),'当前没有待回应的锦囊');
+ checkpoint(r);c.answered=true;
+ cardLine(r,p,c.ids[1],'我对'+heroTitle(r,c.ids[1])+['暂且信任。','保留判断。','仍有疑虑。'][stance+1],stance);
+}
+function playCard(r,p,ids=[]){
+ const key=p.card?.key;
+ ensure(r.phase==='discussion'&&p.alive&&key&&!p.card.spent&&key!=='ward','锦囊须在军议中使用，且每局一次');
+ const q=r.council.speeches.findLast(s=>s.intent==='interrogate'&&s.target===p.id);
+ if(key==='reply'){ensure(q,'须先受到当面质询');ids=[q.actor]}
+ ensure(Array.isArray(ids)&&ids.length===(key==='reply'?1:CARDS[key][2])&&new Set(ids).size===ids.length&&ids.every(id=>id!==p.id&&getPlayer(r,id).alive),'请选择不同的其他存活席位');
+ if(key==='feint')ensure(r.declarations.some(x=>x.actor===p.id&&x.day===r.day&&['vote','abstain'].includes(x.kind)),'请先立下投票或弃票军令状');
+ checkpoint(r);
+ const counter=ids.slice(0,key==='press'?1:2).map(id=>getPlayer(r,id)).find(x=>x.card?.key==='ward'&&!x.card.spent);
+ p.card.spent=r.day;
+ if(counter)counter.card.spent=r.day;
+ const record={key,actor:p.id,ids,day:r.day,denied:counter?.id};
+ (r.council.cards??=[]).push(record);
+ log(r,heroTitle(r,p.id)+'发动「'+CARDS[key][0]+'」'+(counter?'，被'+heroTitle(r,counter.id)+'的无懈可击抵消。':key==='block'?'，'+heroTitle(r,ids[0])+'今日不能发起新盟约。':'。'));
+ if(counter)return;
+ if(key==='reply'||key==='press'){
+  const peer=getPlayer(r,ids[0]),subject=ids[1]||p.id;
+  cardLine(r,p,peer.id,heroTitle(r,peer.id)+'，'+(key==='reply'?'你既质询我，可敢说明你的依据？':'请表明对'+heroTitle(r,subject)+'的态度。'));
+  if(peer.simulated){
+   const n=botSuspicion(r,peer).get(subject)||0;
+   if(key==='press')answerCard(r,peer,Math.abs(n)<6?0:Math.sign(n));
+   else cardLine(r,peer,subject,n>10?'我仍有疑心，容我等到揭票再断。':'我只想听你说清原委。');
+  }
+ }
+}
+function botCards(r,bots){
+ for(const p of bots){
+  const k=p.card?.key;
+  if(!k||p.card.spent||['ward','reply'].includes(k)||r.day===1&&randomInt(100)<52)continue;
+  if(k==='feint'&&!r.declarations.some(x=>x.actor===p.id&&x.day===r.day&&['vote','abstain'].includes(x.kind)))continue;
+  const ids=shuffle(living(r).filter(x=>x!==p).map(x=>x.id)).slice(0,CARDS[k][2]);
+  if(ids.length===CARDS[k][2])playCard(r,p,ids);
+ }
+}
+function reportWatch(r,ballots){
+ const w=trickToday(r,'watch');if(!w)return;
+ const [a,b]=w.ids.map(id=>ballots.find(x=>x.voter===id)?.originalTarget);
+ tell(getPlayer(r,w.actor),r,'隔岸观火 · '+w.ids.map(id=>heroTitle(r,id)).join('与')+(a&&a===b?'同投一人。':'未同投一人。'));
+}
+
 function clearRound(room) {
   room.weather=null;room.omens=[];
   room.scheme=null;
@@ -247,7 +310,7 @@ function clearRound(room) {
     player.alive = true;
     if(player.proxy){delete player.proxy;player.simulated=false;player.lobbyReady=false}
     delete player.farewell;delete player.lastChat;
-    delete player.retired;
+    delete player.retired;delete player.card;
     player.heroId = null;
     player.faction = null;
     player.skillUsed = false;
@@ -495,7 +558,7 @@ function deal(room,heroes){
     if (room.auto) player.readCard = player.simulated;
   });
   room.gameNo++;
-  setupMission(room);
+  setupMission(room);issueCards(room);
   enter(room, 'reading');
   // Undoing a deal and dealing again may repeat the same game number.
   room.dealId = room.stepId;
@@ -531,7 +594,7 @@ function drawWeather(room){
  room.weather=e;room.omens.push(e);
  log(room,'战场风云 · '+WEATHER[key][0]+'。'+WEATHER[key][1]);
 }
-const turnLimit=room=>room.weather?.key==='candle'?4:3;
+const turnLimit=(room,id)=>(room.weather?.key==='candle'?4:3)+(id&&trickToday(room,'rest',id)?1:0);
 const treatyLimit=room=>room.weather?.key==='league'?2:1;
 function beginNight(room) {
   room.scheme=null;
@@ -706,6 +769,8 @@ function voteHistory(room) {
   if(!room.lastVote)return [];
   const v=room.lastVote;
   const concealed=room.weather?.key==='fog'&&room.day===v.day&&room.phase!=='ended';
+  const mask=room.day===v.day&&room.phase!=='ended'&&v.cards?.find(x=>x.key==='veil')?.actor;
+  if(mask&&!concealed)return [...(room.voteHistory||[]),{...v,ballots:v.ballots.map(b=>b.voter===mask?{voter:mask,masked:true}:b),pacts:v.pacts?.filter(x=>x.actor!==mask),forced:v.forced.filter(id=>id!==mask),diaochan:null}];
   return [...(room.voteHistory||[]),concealed?{...v,fog:true,ballots:[],forced:[],diaochan:null,swap:null,pacts:[]}:v];
 }
 // Only compare a claim with the corresponding day's evidence once the game ends.
@@ -716,6 +781,7 @@ function recap(room, votes) {
     if (kind === 'vote' || kind === 'abstain') {
       const ballot = votes.find(v => v.day === day);
       const actual = ballot.ballots.find(b => b.voter === actor).originalTarget;
+      if(ballot.cards?.some(x=>x.key==='feint'&&x.actor===actor))return {...claim,actual,match:null,reason:'feint'};
       if (ballot.forced.includes(actor)) return {...claim, actual, match: null, reason: 'forced'};
       if (target && ballot.duel && !ballot.duel.includes(target)) return {...claim, actual, match: null, reason: 'duel'};
       return {...claim, actual, match: actual === target};
@@ -771,7 +837,7 @@ function useDiscord(room, targets, counts) {
   const hit = !!target && target === votes[second.id];
   if (hit) counts[target]--;
   const result = hit ? `同投 ${getPlayer(room, target).name}，该人减一票` : '未同投一人，票数不变';
-  log(room, room.weather?.key==='fog'?'貂蝉发动「离间」，票向待大雾消散后公布。':`貂蝉发动「离间」，${first.name} 与 ${second.name} ${result}。`);
+  log(room, room.weather?.key==='fog'||trickToday(room,'veil')?'貂蝉发动「离间」，明细次日公布。':`貂蝉发动「离间」，${first.name} 与 ${second.name} ${result}。`);
   return {targets, hit, target: hit ? target : null};
 }
 function startDefense(room, speaker) {
@@ -811,8 +877,9 @@ function tally(room, targets = null) {
     room.council.diaochanId = diaochan ? uid() : null;
     room.council.tallyId = uid();
     room.voteHistory = voteHistory(room);
+    reportWatch(room,ballots);
     room.lastVote = {
-      day: room.day, ballots, counts, forced, duel: room.council.duel, swap, diaochan, revote: null,
+      day: room.day, ...(room.council.cards?{cards:room.council.cards}:{}), ballots, counts, forced, duel: room.council.duel, swap, diaochan, revote: null,
       candidate: null, executed: null, saved: null, tie: false
     };
   }
@@ -1067,6 +1134,7 @@ function rememberCouncil(room) {
   }
   for (const report of reports.values()) {
     const {actor, target} = report;
+    if(['vote','abstain'].includes(report.kind)&&trickToday(room,'feint',actor))continue;
     const ballot = vote.ballots.find(b => b.voter === actor);
     if (!ballot || vote.forced?.includes(actor) || (target && vote.duel && !vote.duel.includes(target))) continue;
     const actual = ballot.originalTarget;
@@ -1575,6 +1643,7 @@ function smartDiscussion(room) {
   if (entries.length) declare(room, entries);
   smartSpeeches(room);
   initiative(room,bots);
+  if(room.kits&&room.phase==='discussion')botCards(room,bots);
   // The challenged ally decides for himself. A public invitation can also come from another ally.
   const bait=room.council.speeches.find(s=>s.lure && s.actor!==lv?.id && s.target!==lv?.id);
   if(bait && lv && !lv.skillUsed && !room.council.duel && botSuspicion(room,lv).get(bait.target)>=0 && randomInt(100)<45)
@@ -1856,8 +1925,9 @@ function initiative(room,bots){
 }
 function propose(room,player,{kind,peer,target},internal=false){
  ensure(room.phase==='discussion'&&player.alive&&(!player.simulated||internal)&&typeof kind==='string'&&Object.hasOwn(TREATIES,kind),'仅军议时可提议');
+ ensure(trickToday(room,'block')?.ids[0]!==player.id,'釜底抽薪生效，今日不能发起新盟约');
  const c=room.council, list=c.pacts??=[];
- ensure(list.filter(x=>x.actor===player.id).length<treatyLimit(room)&&turnsUsed(c.speeches,player.id)<turnLimit(room),'提议需保留发言次数和盟约名额');
+ ensure(list.filter(x=>x.actor===player.id).length<treatyLimit(room)&&turnsUsed(c.speeches,player.id)<turnLimit(room,player.id),'提议需保留发言次数和盟约名额');
  const person=getPlayer(room,target),single=kind==='vouch',partner=single?null:getPlayer(room,peer);
  ensure(person.alive&&person!==player&&(single||partner.alive&&partner!==person&&partner!==player),'请指定不同的存活武将');
  const positive=kind==='joint'||kind==='turn';
@@ -1919,7 +1989,7 @@ function interrogate(room,p,{target,key}){
  const called=getPlayer(room,target),lines=room.council.speeches;
  ensure(called.alive&&called!==p,'请选择其他存活者');
  const q=questionsFor(room,target).find(x=>x.key===key);
- ensure(q&&turnsUsed(lines,p.id)<turnLimit(room)&&!lines.some(s=>s.actor===p.id&&s.intent==='interrogate'&&s.target===target&&s.position===key),'问题已失效、重复或发言次数已用完');
+ ensure(q&&turnsUsed(lines,p.id)<turnLimit(room,p.id)&&!lines.some(s=>s.actor===p.id&&s.intent==='interrogate'&&s.target===target&&s.position===key),'问题已失效、重复或发言次数已用完');
  const root={id:uid(),day:room.day,kind:'discussion',actor:p.id,intent:'interrogate',target,position:key,stance:0,text:heroTitle(room,target)+'，'+q.text};
  lines.push(root);
  if(!called.simulated||!room.smartBots)return;
@@ -1934,6 +2004,7 @@ function interrogate(room,p,{target,key}){
   pledge:pledge?'我在第'+pledge.day+'日已立状，请核对原文。':nature(called,room.day).risk>=3?'我愿意表态，但请以稍后实际军令为准。':'现在押票太早，我先保留意见。'
  }[key];
  lines.push({id:uid(),day:room.day,kind:'discussion',actor:target,target:p.id,respondsTo:root.id,stance:0,text:TEMPER[called.heroId].reply+text});
+ if(called.card?.key==='reply'&&!called.card.spent)playCard(room,called);
  const third=living(room).find(x=>x.simulated&&x!==called&&x!==p);
  if(!third)return;
  const suspicion=botSuspicion(room,third).get(target)||0;
@@ -1947,7 +2018,7 @@ function debate(room,player,{id,move}){
  ensure(root && root.actor!==player.id && getPlayer(room,root.actor).alive,'请选择另一名存活者的发言');
  ensure(typeof move==='string'&&Object.hasOwn(prompts,move),'未知辩论方式');
  const prior=lines.filter(l=>l.topic===id && l.intent==='debate');
- ensure(prior.length<3 && turnsUsed(lines,player.id)<turnLimit(room),'每个议题和个人均限三次');
+ ensure(prior.length<3 && turnsUsed(lines,player.id)<turnLimit(room,player.id),'每个议题和个人均限三次');
  ensure(!prior.some(l=>l.actor===player.id && l.position===move),'本轮已表达过这项意见');
  const round=prior.length+1,[text,stance]=prompts[move];
  const turn={id:uid(),kind:'discussion',intent:'debate',position:move,day:room.day,actor:player.id,target:root.actor,topic:id,round,stance,text:heroTitle(room,root.actor)+'，'+text};
@@ -1969,7 +2040,7 @@ function confront(room,player,{ref,mode}){
   const questions={why:'当时有何依据？',counter:'这条线索还说服不了我，请给出旁证。',accept:'我暂时接受你的解释。',accuse:'我怀疑你的立场，请当众回应。'};
   ensure(typeof mode==='string' && Object.hasOwn(questions,mode),'请选择对质方式');
   const lines=room.council.speeches;
-  ensure(turnsUsed(lines,player.id)<turnLimit(room),'今天已用完发言次数（三次或事件额外一次）');
+  ensure(turnsUsed(lines,player.id)<turnLimit(room,player.id),'今天已用完发言次数（三次或事件额外一次）');
   const fact=publicEvidence(room,ref);
   const actor=getPlayer(room,fact.actor);
   ensure(actor.alive && actor!==player,'只能与另一名存活武将对质');
@@ -2008,7 +2079,7 @@ function confront(room,player,{ref,mode}){
 function speak(room, player, {intent, target}) {
   ensure(room.phase === 'discussion' && player.alive && !player.simulated, '存活玩家可在白天军议发言');
   const speeches = room.council.speeches ??= [];
-  ensure(turnsUsed(speeches, player.id) < turnLimit(room), '今天已用完发言次数（三次或事件额外一次）');
+  ensure(turnsUsed(speeches, player.id)<turnLimit(room,player.id), '今天已用完发言次数（三次或事件额外一次）');
   const self = intent === 'defend';
   const person = self ? player : getPlayer(room, target);
   ensure(person.alive && (self || person.id !== player.id), '请选择其他存活武将');
@@ -2042,7 +2113,7 @@ function questionBot(room, player, speechId, move = 'ask') {
   const bot = getPlayer(room,speech.actor);
   ensure(bot.alive && bot.simulated && speech.target, '请选择在席演示武将');
   const turns = speeches.filter(s=>s.askedBy===player.id);
-  ensure(turnsUsed(speeches, player.id) < turnLimit(room),'今天已用完发言次数（三次或事件额外一次）');
+  ensure(turnsUsed(speeches, player.id)<turnLimit(room,player.id),'今天已用完发言次数（三次或事件额外一次）');
   ensure(!turns.some(s => s.actor === bot.id && (s.move || 'ask') === move), '同一武将每种问法每天仅一次');
   const target = getPlayer(room, speech.target);
   const name = heroTitle(room, target.id);
@@ -2539,7 +2610,7 @@ function validateStep(room, expected) {
 }
 function action(room, auth, data) {
   ensure(!auth.spectator,'观战席只读',403);
-  if(room.options?.ordered&&room.phase==='discussion'&&['chat','speak','confront','debate','question','propose','interrogate'].includes(data.type)&&auth.player?.alive)
+  if(room.options?.ordered&&room.phase==='discussion'&&['chat','card','cardAnswer','speak','confront','debate','question','propose','interrogate'].includes(data.type)&&auth.player?.alive)
     ensure(floorSeat(room)===auth.player.id,'还没轮到本席发言');
   if (room.auto) ensure(!auth.host && auth.player && !auth.player.simulated, '自动主持房间只能使用自己的玩家席位', 403);
   performAction(room, auth, data);
@@ -2665,6 +2736,12 @@ function performAction(room, auth, data) {
       requireHost();
       fillBots(room);
       break;
+    case 'kits':
+      if(room.auto)requireOwner();else requireHost();
+      ensure(room.phase==='lobby'&&!room.mission&&typeof data.on==='boolean','只可在自由开局前配置锦囊');
+      room.kits=data.on;break;
+    case 'card':return playCard(room,seat(),data.ids);
+    case 'cardAnswer':return answerCard(room,seat(),data.stance);
     case 'events':
       if(room.auto)requireOwner();else requireHost();
       return eventsConfig(room,data.mode,data.keys);
@@ -2795,6 +2872,7 @@ function serialize(room, auth) {
     const seesAttack = auth.host || (spy && player.alive);
     return {
       id: player.id, heroId: player.heroId, faction: player.faction, skillUsed: player.skillUsed,
+      card:player.card?{...player.card,info:CARDS[player.card.key]}:undefined,
       messages: player.messages, nightSkill: night?.skills[player.id] || null, nightReady: !!night?.ready[player.id],
       vote: council?.votes[player.id],
       suspicion:room.intrigue?.answers[player.id] ?? null,
@@ -2819,7 +2897,8 @@ function serialize(room, auth) {
     phaseStartedAt: room.phaseStartedAt, timerPausedAt: room.timerPausedAt, timerPausedMs: room.timerPausedMs || 0,
     duration: durationOf(room),
     players, heroes: heroesOf(room).map(h=>({...h,style:TRAITS[h.id][0]})), logs: room.logs.slice(-120), lastVote: votes.at(-1)||null,
-    events:room.events||{mode:'classic',keys:[]},weather:room.weather,omens:room.omens||[],turnLimit:turnLimit(room),treatyLimit:treatyLimit(room),
+    events:room.events||{mode:'classic',keys:[]},weather:room.weather,omens:room.omens||[],turnLimit:turnLimit(room,me?.id),treatyLimit:treatyLimit(room),
+    kits:!!room.kits&&!room.mission,
     eventList:lobby||room.weather||ended?WEATHER:undefined,
     voteHistory: votes, winner: room.winner, declarations: room.declarations || [],
     pastCouncils: (room.councilHistory || []).map(h => ({day:h.day, lines:h.lines.map(publicSpeech),
@@ -2830,6 +2909,7 @@ function serialize(room, auth) {
       duel: council.duel, duelId: council.duelId ?? null,
       diaochanId: council.diaochanId ?? null, rescueId: council.rescueId ?? null, tallyId: council.tallyId ?? null,
       questions:room.phase==='discussion'&&me?.alive?Object.fromEntries(living(room).filter(p=>p!==me).map(p=>[p.id,questionsFor(room,p.id)])):undefined,
+      cards:council.cards||[],
       pacts:council.pacts||[],
       speeches: (council.speeches || []).map(publicSpeech),
       floor: room.phase === 'discussion' ? floorSeat(room)??council.floor ?? null : null,
@@ -2843,7 +2923,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

@@ -34,3 +34,48 @@ test('试探不读取旁人未公开情报',()=>{
  const before=g.ruse(r,p[1],pact);p[0].faction='spy';p[2].faction='ally';p[2].messages.push('私信');
  assert.deepEqual(g.ruse(r,p[1],pact),before);
 });
+
+function tricks(key){
+ const a=table('','normal',(_,send)=>send('kits',{on:true}));
+ a.r.phase='discussion';a.r.council={speeches:[],votes:{},pacts:[]};
+ a.p.forEach((x,i)=>x.card={key:i?'rest':key,spent:0});return a;
+}
+for(const [key,[title,,n]] of Object.entries(g.CARDS))test('锦囊 '+title+' 使用资格与次数',()=>{
+ const {p,r,act,see}=tricks(key);
+ if(key==='ward'){assert.throws(()=>act('card'));return}
+ if(key==='reply')r.council.speeches.push({intent:'interrogate',actor:p[1].id,target:p[0].id});
+ if(key==='feint')r.declarations.push({kind:'vote',day:r.day,actor:p[0].id,target:p[1].id});
+ const ids=p.slice(1,1+n).map(x=>x.id);
+ act('card',{ids});assert.equal(see().you.card.spent,r.day);
+ assert.throws(()=>act('card',{ids}));assert.equal(r.council.cards.length,1);
+});
+test('经典与战役不发锦囊',()=>{
+ for(const m of ['','chibi'])assert.equal(table(m).see().you.card,undefined);
+});
+test('一人一张，观众不知手牌',()=>{
+ const {r,p}=table('','normal',(_,send)=>send('kits',{on:true}));
+ assert.equal(new Set(p.map(x=>x.card.key)).size,8);
+ assert(!JSON.stringify(g.serialize(r,{spectator:true})).includes('"spent"'));
+});
+for(const key of ['press','block','watch'])test(key+' 无懈只结算一次',()=>{
+ const {r,p,act}=tricks(key);p[1].card.key='ward';act('card',{ids:p.slice(1,g.CARDS[key][2]+1).map(x=>x.id)});
+ assert.equal(r.council.cards[0].denied,p[1].id);assert.equal(p[1].card.spent,r.day);assert(!r.council.speeches.length);
+});
+test('无效目标不耗牌',()=>{
+ const {p,act}=tricks('watch');assert.throws(()=>act('card',{ids:[p[2].id,p[2].id]}));assert.equal(p[0].card.spent,0);
+});
+test('大雾覆盖瞒天过海，次日还原原票',()=>{
+ const {p,r,act}=tricks('veil');act('card');r.lastVote={day:r.day,cards:r.council.cards,ballots:[{voter:p[0].id,originalTarget:p[1].id}],forced:[]};
+ assert(g.voteHistory(r)[0].ballots[0].masked);r.weather={key:'fog'};assert(!g.voteHistory(r)[0].ballots.length);
+ r.day++;assert.equal(g.voteHistory(r)[0].ballots[0].originalTarget,p[1].id);
+});
+test('额外发言与秉烛夜谈叠加仅限本人',()=>{
+ const {p,r,act,see}=tricks('rest');r.weather={key:'candle'};act('card');assert.equal(see().turnLimit,5);assert.equal(g.serialize(r,{player:p[1]}).turnLimit,4);
+});
+
+test('釜底抽薪阻止新提案，保留已签约定',()=>{
+ const {p,r,act}=tricks('block');p[1].simulated=false;
+ r.council.pacts.push({actor:p[1].id,status:'sealed'});act('card',{ids:[p[1].id]});
+ assert.throws(()=>g.action(r,{player:p[1]},{type:'propose',kind:'vouch',target:p[3].id}),/釜底抽薪/);
+ assert.equal(r.council.pacts[0].status,'sealed');
+});
