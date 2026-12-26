@@ -1,6 +1,6 @@
 {
   "name":"sanguo-miyi-online",
-  "version":"0.15.7",
+  "version": "0.16.1",
   "private":true,
   "type":"module",
   "scripts":{"build":"node scripts/build.mjs","test":"node --no-warnings test/remote.test.mjs","preview":"node --no-warnings scripts/preview.mjs"},

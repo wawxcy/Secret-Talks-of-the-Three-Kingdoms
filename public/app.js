@@ -895,9 +895,9 @@ function trainingPanel() {
         ${c.hero ? `<i class="speech-avatar hero-${c.hero}"></i>` : '<i class="lot">令</i>'}
         <b>${c.name}</b><small>${cleared.has(c.id) ? '已通关' : c.hero ? getHero(c.hero).name : '随机'}</small></button>`).join('')}</div>
       ${todayPanel(settings)}<h3 class="campaign-head">三国战役 <small>每关三颗星 · 主目标达成后计算加星</small></h3>
-      <div class="missions chapters">${challenges.filter(c=>c.roster).map(c=>{
+      <div class="missions chapters">${challenges.filter(c=>c.roster).sort((a,b)=>a.order-b.order).map(c=>{
        const best=Math.max(0,...careerRows().filter(r=>r.mission===c.id&&r.difficulty===difficulty).map(r=>r.stars||0));
-       return '<button data-action="mission" data-id="'+c.id+'" aria-pressed="'+(mission===c.id)+'"><i class="speech-avatar hero-'+c.hero+'"></i><b>'+c.name+'</b><small>'+getHero(c.hero).name+' · '+(c.side==='spy'?'内应':'盟军')+' '+'★'.repeat(best)+'☆'.repeat(3-best)+'</small></button>';
+       return '<button data-action="mission" data-id="'+c.id+'" aria-pressed="'+(mission===c.id)+'"><i class="speech-avatar hero-'+c.hero+'"></i><b>'+c.order+' · '+c.name+'</b><small>'+(c.order<3?'入门':c.order<6?'进阶':'挑战')+' · '+getHero(c.hero).name+' · '+(c.side==='spy'?'内应':'盟军')+' '+'★'.repeat(best)+'☆'.repeat(3-best)+'</small></button>';
       }).join('')}</div>
       ${active?.story?'<div class="war-story"><p>'+active.story+'</p><small>加星 · '+active.bonus.join('　/　')+'</small></div>':''}
       ${active?'<button class="secondary wide" data-action="jump" data-id=".practice-start">返回开局 · '+esc(active.name)+'</button>':''}</section>`;
@@ -908,7 +908,7 @@ function trainingPanel() {
   const outcome = passed === null ? '' : passed ? ' · 挑战成功' : ' · 挑战未完成';
   return `<section class="notice training-goal"><b>${esc(active?.name || '自由练习')} · ${level.name}${outcome}</b>
     ${active?.story?'<div class="war-story">'+(settings.campaign?'<b>'+'★'.repeat(settings.campaign.stars)+'☆'.repeat(3-settings.campaign.stars)+'</b> '+[active.goal,...active.bonus].map((t,i)=>(settings.campaign.conditions[i]?'✓ ':'○ ')+t).join(' · '):active.story+'　加星 · '+active.bonus.join(' / '))+'</div>':''}
-    ${active ? `<div>${esc(active.goal)}</div>` : ''}${tip ? `<div>${tip}</div>` : ''}</section>`;
+    ${settings.progress?`<div class="march-track">${esc(settings.progress)}</div>`:''}${!passed&&settings.campaign?'<b>未达成 · '+esc(active.goal)+'</b>':active ? `<div>${esc(active.goal)}</div>` : ''}${tip ? `<div>${tip}</div>` : ''}</section>`;
 }
 
 function privatePanel() {

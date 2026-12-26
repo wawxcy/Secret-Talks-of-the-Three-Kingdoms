@@ -12,3 +12,5 @@ require('./council13.test.cjs');
 require('./meeting.test.cjs');
 
 require('./counsel.test.cjs');
+
+require('./next.test.cjs');

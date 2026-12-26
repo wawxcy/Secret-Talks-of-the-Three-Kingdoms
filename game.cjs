@@ -260,14 +260,33 @@ const LEVELS = {
   genius:{name:'天纵奇才',bluff:86,hint:'推演内应组合，复核历次投票并预判残局。'},
   hard: {name:'运筹帷幄', bluff:78, hint:'内应更善伪装，众将会抓住失信记录，集中投向高嫌疑席。'}
 };
+const ROAD=['lettertrap','edict','hulao','gaoping','chain','guandu','chibi','wuzhang'];
+function marchProgress(r){
+ if(!ROAD.includes(r.mission)||r.phase==='lobby')return '';
+ const me=getPlayer(r,r.ownerId),day=r.day,used=me.skillUsed?'已发动':'待发动';
+ const poll=r.extraEvents?.find(e=>e.kind==='zhou'&&e.actor===me.id&&e.same!==null);
+ const talked=[...(r.councilHistory||[]).filter(c=>c.day===poll?.day).flatMap(c=>c.lines),...(day===poll?.day?r.council?.speeches||[]:[])].some(s=>s?.actor===me.id&&s.intent||s?.askedBy===me.id);
+ const v=voteHistory(r),trap=v.find(x=>x.day===poll?.day);
+ const progress={
+  lettertrap:poll?'反间已收齐 · '+(talked?'已发言':'须当日发言')+(trap?(trap.executed?' · 已放逐':' · 无人出局'):''):'先发动反间，等两人密选',
+  edict:'共患难'+used+' · 先核实最高票者的公开发言',
+  chain:'离间'+used+' · 留意公开约票的两席',
+  gaoping:'首投已结算 '+Math.min(2,v.length)+'/2 日 · 避免成为最高票',
+  guandu:'前两日已结算 '+v.filter(x=>x.day<=2).length+'/2 · 挟令'+used,
+  hulao:'搦战'+used+' · '+(me.alive?'仍在场':'已离席'),
+  wuzhang:'观星'+used+' · 全场剩余 '+living(r).length+' 席'
+ };
+ progress.chibi=progress.lettertrap+(poll?' · 第 '+(poll.day+1)+' 日结束前投中内应':'');
+ return progress[r.mission];
+}
 const CAMPAIGNS={
  edict:{hero:'liu',name:'衣带密诏',roster:'liu cao zhuge zhang guan sun sima lv',story:'夜半，密诏从衣带中拆出。刘备须从众议声中救下真正的盟友。',goal:'首夜免袭。发动共患难替一名盟军出局。',bonus:['被救者存活至终局','盟军获胜']},
  chain:{hero:'diao',side:'spy',name:'连环计',roster:'diao lv zhou sun cao guan guo zhao',story:'红烛将尽，营中争端已起。貂蝉潜入军帐，借同票之势扰乱放逐。',goal:'以内应身份发动离间并命中同票。',bonus:['当日放逐盟军','内应获胜']},
  lettertrap:{hero:'zhou',side:'spy',name:'蒋干盗书',roster:'zhou cao guan diao zhuge guo zhao sun',story:'案上一封疑书，引得诸将互相猜忌。周瑜暗中试探，再将众议引向盟军。',goal:'以内应身份收齐反间回答，当日发言并促成一名盟军出局。',bonus:['反间答案不同','内应获胜']},
  gaoping:{hero:'sima',side:'spy',name:'高平陵之变',roster:'sima cao liu zhang lv diao guan zhuge',story:'城门紧闭，群臣不知军令出自谁手。司马懿须隐藏意图，待时而动。',goal:'以司马懿的内应阵营取胜。',bonus:['前两日首投均未并列或独占最高票','两名内应都活到终局']},
  hulao:{hero:'lv',name:'虎牢关之战',roster:'lv liu zhang guan cao diao sima zhao',story:'关前战鼓催阵。先锋吕布须当众点将，逼内应应战。',goal:'首夜免袭。搦战并活过那轮放逐。',bonus:['对手是内应且被放逐','盟军获胜']},
- guandu:{hero:'cao',name:'官渡疑云',roster:'cao guo sima zhang guan liu sun zhao',story:'乌巢粮道泄密，军报只够撑过两日。曹操须在第二日落幕前锁定内应。',goal:'首夜免袭。前两日内亲自投中并放逐一名内应。',bonus:['用挟令的双票命中当日被放逐的内应','盟军获胜']},
- chibi:{hero:'zhou',name:'赤壁暗谋',roster:'zhou sun cao guo diao zhuge zhao guan',story:'连营灯火忽明忽暗。周瑜设下反间计，须辨出谁在借风点火。',goal:'首夜免袭。收齐反间密选，当天发言并投中一名内应。',bonus:['两人密选不同','盟军获胜']},
+ guandu:{hero:'cao',name:'官渡疑云',roster:'cao guo sima zhang guan liu sun zhao',story:'乌巢粮道泄密，军报只够撑过两日。曹操须在第二日落幕前锁定内应。',goal:'首夜免袭。前两日内投中被放逐的内应，或以挟令双票投中内应。',bonus:['用挟令的双票命中当日被放逐的内应','盟军获胜']},
+ chibi:{hero:'zhou',name:'赤壁暗谋',roster:'zhou sun cao guo diao zhuge zhao guan',story:'连营灯火忽明忽暗。周瑜设下反间计，须辨出谁在借风点火。',goal:'首夜免袭。收齐反间密选，当天发言，最迟次日投中内应。',bonus:['两人密选不同','盟军获胜']},
  wuzhang:{hero:'zhuge',name:'五丈原残局',roster:'zhuge sima guan zhao cao guo liu zhang',story:'粮道已断，两名盟军离营。四名盟军对两名内应，一步之差便会失守。',goal:'首夜免袭。以四对二的残局赢得盟军胜利。',bonus:['观星未被打断','本人存活至终局']}
 };
 const MISSIONS = {
@@ -331,9 +350,9 @@ function campaignScore(room){
    lettertrap:[!!trap?.executed&&!spy(trap.executed)&&lines.some(s=>s.actor===me&&s.intent||s.askedBy===me),poll?.same===false,!won],
    gaoping:[!won,!votes.slice(0,2).some(v=>v.counts[me]>0&&v.counts[me]===Math.max(...Object.values(v.counts))),living(room).filter(p=>p.faction==='spy').length===2],
    hulao:[!!duel&&duel.executed!==me,!!duel&&duel.executed===duel.duel[1]&&spy(duel.executed),won],
-   guandu:[votes.some(v=>v.day<=2&&(v.revote||v).ballots.some(b=>hit(b)&&b.finalTarget===v.executed)),
+   guandu:[votes.some(v=>v.day<=2&&((v.revote||v).ballots.some(b=>hit(b)&&b.finalTarget===v.executed)||v.ballots.some(b=>hit(b)&&b.weight===2))),
    votes.some(v=>v.ballots.some(b=>hit(b)&&b.weight===2&&b.finalTarget===v.executed)),won],
-   chibi:[!!poll&&lines.some(s=>s.actor===me&&s.intent||s.askedBy===me)&&votes.some(v=>v.day===poll.day&&[...v.ballots,...(v.revote?.ballots||[])].some(hit)),poll?.same===false,won],
+   chibi:[!!poll&&lines.some(s=>s.actor===me&&s.intent||s.askedBy===me)&&votes.some(v=>v.day>=poll.day&&v.day<=poll.day+1&&[...v.ballots,...(v.revote?.ballots||[])].some(hit)),poll?.same===false,won],
    wuzhang:[won,room.nightHistory.some(n=>n.skills.some(s=>s.actor===me&&!s.blocked)),owner.alive]
  }[room.mission];
  return {stars:conditions[0]?conditions.filter(Boolean).length:0,conditions};
@@ -367,9 +386,9 @@ function dailyChallenge(now=Date.now()){
 }
 function practiceSettings(room) {
   if (!room.practice) return null;
-  return {today:dailyChallenge(),daily:room.daily||null,difficulty:room.difficulty || 'normal', mission:room.mission || '', passed:missionResult(room), campaign:campaignScore(room),
+  return {today:dailyChallenge(),daily:room.daily||null,difficulty:room.difficulty || 'normal', mission:room.mission || '', passed:missionResult(room), campaign:campaignScore(room),progress:marchProgress(room),
     levels:Object.entries(LEVELS).map(([id,{name,hint}]) => ({id,name,hint})),
-    challenges:Object.entries(MISSIONS).map(([id,m]) => ({id,...m}))};
+    challenges:Object.entries(MISSIONS).map(([id,m]) => ({id,...m,order:ROAD.indexOf(id)+1}))};
 }
 
 const classicIds=HEROES.map(h=>h.id);
@@ -2778,7 +2797,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

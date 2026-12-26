@@ -46,6 +46,12 @@ function rank(view, index) {
   function add(id, delta) {
     if (scores.has(id)) scores.set(id, scores.get(id) + delta);
   }
+  if(['guandu','chibi','wuzhang','hulao'].includes(mission)){
+    for(const s of view.council?.speeches||[]){
+      if(s.actor!==you.id&&['rally','suspect','accuse'].includes(s.intent))add(s.target,mission==='guandu'?4:1.5);
+    }
+    for(const s of view.declarations)if(s.kind==='spy')add(s.target,12);
+  }
   for (const id of you.wolfTeam) add(id, -200);
   for (const day of view.pastCouncils) for (const c of day.conflicts) add(c.actor, 16);
   for (const record of view.voteHistory) {
@@ -175,7 +181,8 @@ function play(index) {
     } else if (['voting','revote'].includes(v.phase) && alive) {
       send('vote',{target:preferred});
     } else if (v.phase === 'diaochan' && alive && me.heroId === 'diao') {
-      send('skill',{targets:ranked.slice(0,2)});
+      const allies=mission!=='chain'?[]:v.council.speeches.filter(x=>x.target===preferred&&ranked.includes(x.actor)).map(x=>x.actor);
+      send('skill',{targets:[...new Set([...allies,...ranked])].slice(0,2)});
       continue;
     } else if (v.phase === 'rescue' && alive && me.heroId === 'liu') {
       if (mission==='edict'||me.wolfTeam.includes(v.lastVote.candidate)) send('skill');
