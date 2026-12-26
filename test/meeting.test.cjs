@@ -64,3 +64,17 @@ test('主动邀约只由陪练发起，不与自己订约，玩家能拒绝',()=
  assert(!JSON.stringify(see(4).council).includes('faction'));
  g.initiative(r,[p[3]]);assert.equal(r.council.pacts.length,1);
 });
+
+test('导入旧数组、熟练度五阶、二十成就、重入去重与坏档回滚',()=>{
+ const logic=require('node:vm').compileFunction(app.slice(app.indexOf('const careerKey ='),app.indexOf('function showCareer('))+
+  '\nreturn {mastery,mergeProfile,packageProfile,medals,medalPanel,careerRows}', ['window','galleryHeroes']);
+ const open=()=>{const store=new Map();return logic({localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)}},g.ALL_HEROES)};
+ const ui=open(),rows=Array.from({length:212},(_,i)=>({key:'k'+i,hero:'曹操',won:true,used:true,mode:'practice',faction:i%2?'ally':'spy',at:1000-i,title:'<img>'}));
+ assert.equal(Object.keys(ui.medals).length,20);
+ assert.equal(ui.mastery('曹操').rank,0);
+ for(const [n,k] of [[2,1],[7,2],[14,3],[28,4]])assert.equal(ui.mastery('曹操',rows.slice(0,n)).rank,k);
+ assert.equal(ui.mergeProfile(rows),212);assert.equal(ui.careerRows().length,200);
+ const data=ui.packageProfile(),copy=open();assert.equal(copy.mergeProfile(data),212);assert.equal(copy.mergeProfile(data),0);
+ assert.equal(copy.mastery('曹操').xp,212*13);assert.match(copy.medalPanel(),/已达成 · 文武双全/);
+ assert.throws(()=>copy.mergeProfile([{...rows[0],hero:'<img>'}]));assert.equal(copy.mastery('曹操').n,212);
+});

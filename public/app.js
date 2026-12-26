@@ -326,7 +326,7 @@ function gallery(id='zhao'){
   $('#gallery-main').innerHTML='<nav class="scroll-heroes">'+cards+'</nav><article class="hero-bio">'+
     '<div class="bio-art" style="background-image:linear-gradient(transparent 35%, #0a0c11ed),var(--'+art+'-art)"><span>'+h.title+'</span><h2>'+h.name+' · '+h.skill+'</h2></div>'+
     '<div class="face-study">'+expression(id,true)+'<span>质疑　·　沉思</span>'+expression(id,false)+'</div><p>'+h.text+'</p><p><b>军议性格　</b>'+persona[id][0]+'</p><div class="temper-grid">'+['信任','警惕','攻势','冒险','记仇','伪装'].map((n,i)=>'<span>'+n+' <b>'+persona[id][i+1]+'/5</b></span>').join('')+'</div><p><b>盟军　</b>'+h.tips[0]+'</p><p><b>内应　</b>'+h.tips[1]+'</p>'+
-    '<p class="tiny muted">近期出场 '+records.length+' 局 · 胜 '+records.filter(r=>r.won).length+' 局 · 挑战通过 '+records.filter(r=>r.passed).length+' 次</p>'+
+    masteryBar(h.name)+'<p class="tiny muted">近期出场 '+records.length+' 局 · 胜 '+records.filter(r=>r.won).length+' 局 · 挑战通过 '+records.filter(r=>r.passed).length+' 次</p>'+
     '<button class="primary" data-action="gallery-preview" data-id="'+id+'">试看「'+h.skill+'」</button> <span class="tiny">含台词 · 随音量设置</span></article>';
   if(!$('#gallery').open)$('#gallery').showModal();
 }
@@ -1098,7 +1098,7 @@ function councilTable() {
       : contender ? (p.id === duel[0] ? '挑战者' : '应战者') : state.council.doubleVoter === p.id ? '挟令 ×2' : '';
     const canMark = !isHost() && !me && (notesVisible || !notes.size);
     return `<article class="hero-card ring-seat ${me?'self':''} ${called?'speaking':''} ${!p.alive?'dead':''} ${contender?'duel-candidate':duel?'duel-dim':''}" data-seat-id="${p.id}">
-      <button class="seat-face speech-avatar hero-${h.id}" data-action="point" data-id="${p.id}" aria-label="点选${h.name}"></button>
+      <button class="seat-face speech-avatar hero-${h.id} ${me?myFrame(h.name):''}" data-action="point" data-id="${p.id}" aria-label="点选${h.name}"></button>
       <span class="seat-no">${p.seat}${me?' · 你':''}</span>
       ${badge ? `<small class="seat-badge">${badge}</small>` : ''}
       <div class="seat-caption"><b>${h.name}</b>${canMark ? `<button class="note-btn ${note?.cls||''}" data-action="cycle-note" data-id="${p.id}" aria-label="${h.name}私密笔记，${note?.label||'添加标记'}">${note?.label||'＋'}</button>` : ''}</div>
@@ -1549,7 +1549,22 @@ const medals={
   pledge:['一诺千金','兑现公开军令状并获胜'],
   lone:['孤狼逆转','完成孤身入局挑战'],
   duel:['无双飞将','搦战并亲手投出一名内应'],
-  master:['十二将通晓','亲自使用十二位武将各打完一局']
+  master:['十二将通晓','亲自使用十二位武将各打完一局'],
+  debate:['舌战群儒','同日主动发言或追问三次'],
+  expose:['识破奸计','以盟军身份立状指认内应且命中'],
+  faith:['千金一诺','一局两次履行公开盟约'],
+  league:['合纵连横','与他人共同履约并获胜'],
+  fire:['反间之王','周瑜反间探得分歧并获胜'],
+  reversal:['绝地翻盘','首轮并列最高，逃过加投并获胜'],
+  veil:['瞒天过海','以内应身份存活获胜且从未被投'],
+  decide:['一票定乾坤','以盟军单票助放逐内应，领先次名一票'],
+  streak:['战无不胜','连续获胜三局'],
+  veteran:['三国名将','至少三位武将达到登堂入室'],
+  shield:['义薄云天','关羽成功守住目标'],
+  letter:['遗策定局','郭嘉遗计查出内应并赢得胜利'],
+  rescue:['舍生取义','刘备为盟军代死'],
+  stars:['将星璀璨','战役取得三星'],
+  versatile:['文武双全','同一武将用两种阵营各胜一局']
 };
 function earnedMedals(game,p) {
   const ids=[];
@@ -1559,6 +1574,24 @@ function earnedMedals(game,p) {
   if(game.winner===p.faction && game.recap.verdicts.some(v=>v.actor===p.id && v.match===true))ids.push('pledge');
   if(game.training?.mission==='lone' && game.training.passed)ids.push('lone');
   if(hits.some(v=>v.duel?.[0]===p.id && v.executed===v.duel[1]))ids.push('duel');
+  const won=game.winner===p.faction,days=game.voteHistory,events=game.recap.extraEvents||[];
+  const pacts=days.flatMap(v=>v.pacts||[]).filter(x=>!x.broken&&!x.exempt);
+  const kept=pacts.filter(x=>x.actor===p.id);
+  if(game.pastCouncils?.some(d=>d.lines.filter(l=>l.askedBy===p.id||l.actor===p.id&&l.intent).length>=3))ids.push('debate');
+  if(p.faction==='ally'&&game.recap.verdicts.some(v=>v.actor===p.id&&v.kind==='spy'&&v.match))ids.push('expose');
+  if(kept.length>=2)ids.push('faith');
+  if(won&&kept.some(k=>pacts.some(other=>other.id===k.id&&other.actor!==p.id)))ids.push('league');
+  if(won&&events.some(e=>e.actor===p.id&&e.kind==='zhou'&&e.same===false))ids.push('fire');
+  if(won&&days.some(v=>v.revote&&v.executed!==p.id&&!v.balance&&v.counts?.[p.id]>0&&Math.max(...Object.values(v.counts))===v.counts[p.id]))ids.push('reversal');
+  if(won&&p.faction==='spy'&&p.alive&&days.length&&!days.some(v=>[v,v.revote].some(t=>t?.ballots.some(b=>b.finalTarget===p.id))))ids.push('veil');
+  if(p.faction==='ally'&&hits.some(v=>{
+    const t=v.revote||v,b=t.ballots.find(x=>x.voter===p.id),a=Object.values(t.counts||{}).sort((x,y)=>y-x);
+    return v.executed===b.finalTarget&&b.weight===1&&a.length>=2&&a[0]===a[1]+1;
+  }))ids.push('decide');
+  if(p.heroId==='guan'&&game.recap.nights?.some(n=>n.saved))ids.push('shield');
+  if(won&&events.some(e=>e.actor===p.id&&e.kind==='guo'&&spy(e.checked)))ids.push('letter');
+  if(p.heroId==='liu'&&days.some(v=>v.executed===p.id&&v.saved&&!spy(v.saved)))ids.push('rescue');
+  if(game.training?.campaign?.stars===3)ids.push('stars');
   return ids;
 }
 // Older, evicted deals contribute only anonymous completion flags.
@@ -1577,7 +1610,11 @@ function medalPanel(){
   const claimed=new Set([...old.badges,...rows.flatMap(r=>r.badges||[])]);
   const count=galleryHeroes.filter(h=>heroes.has(h.name)).length;
   if(count===12)claimed.add('master');
-  return '<details class="badge-list"><summary>个人成就 · '+claimed.size+' / 5　武将历练 '+count+' / 12</summary>'+
+  const all=rows.concat(old.history||[]);
+  if(all.some((r,i)=>r.won&&all[i+1]?.won&&all[i+2]?.won))claimed.add('streak');
+  if(galleryHeroes.filter(h=>mastery(h.name,all).rank>=2).length>=3)claimed.add('veteran');
+  if(galleryHeroes.some(h=>new Set(all.filter(r=>r.hero===h.name&&r.won).map(r=>r.faction)).size===2))claimed.add('versatile');
+  return '<details class="badge-list"><summary>个人成就 · '+claimed.size+' / 20　武将历练 '+count+' / 12</summary>'+
     Object.entries(medals).map(([key,[name,rule]])=>'<div><b class="'+(claimed.has(key)?'gold':'muted')+'">'+(claimed.has(key)?'已达成':'未达成')+' · '+name+'</b><small>'+rule+'</small></div>').join('')+'</details>';
 }
 function logCareer(prev, next) {
@@ -1587,6 +1624,8 @@ function logCareer(prev, next) {
   const key = next.dealId + '/' + next.you.id;
   const rows = careerRows();
   const old = rows.find(r => r.key === key);
+  const archived=readArchive();
+  if(archived.history?.some(r=>r.key===key))return;
   if (!finished && !old) return;
   const remaining = rows.filter(r => r.key !== key);
   if (finished) {
@@ -1596,14 +1635,14 @@ function logCareer(prev, next) {
     const {title, hit} = evaluateSeat(next, player);
     const hero = next.heroes.find(h => h.id === player.heroId);
     remaining.unshift({key, step: next.stepId, mode: next.practice ? 'practice' : 'table',
-      badges:earnedMedals(next,player), hero: hero.name, faction: player.faction, won: next.winner === player.faction,
+      used:!!player.skillUsed,at:Date.now(),badges:earnedMedals(next,player), hero: hero.name, faction: player.faction, won: next.winner === player.faction,
       date: new Date().toLocaleDateString('zh-CN'), title, hit,
       difficulty:next.training?.difficulty, mission:next.training?.mission, passed:next.training?.passed,
       stars:next.training?.campaign?.stars,missionName:next.training?.challenges.find(c => c.id === next.training.mission)?.name});
   }
   if(remaining.length>200) {
     const old=readArchive(), retired=remaining.slice(200);
-    archive={heroes:[...new Set([...old.heroes,...retired.map(r=>r.hero)])],
+    archive={history:[...retired,...(old.history||[])].map(compactRow),heroes:[...new Set([...old.heroes,...retired.map(r=>r.hero)])],
       badges:[...new Set([...old.badges,...retired.flatMap(r=>r.badges||[])])]};
     try{window.localStorage.setItem('miyi.archive.v1',JSON.stringify(archive));}catch{memoryOnly=true;}
   }
@@ -1612,6 +1651,94 @@ function logCareer(prev, next) {
   catch { memoryOnly = true; }
 }
 
+function compactRow(r){
+ const {key,hero,won,used,faction,at,badges}=r;
+ return {key,hero,won,used,faction,at,badges};
+}
+const ranks=['初出茅庐','略有小成','登堂入室','炉火纯青','出神入化'],threshold=[0,25,80,180,360];
+function mastery(name,rows=careerRows().concat(readArchive().history||[])){
+ const played=rows.filter(r=>r.hero===name),wins=played.filter(r=>r.won).length,skills=played.filter(r=>r.used).length;
+ const xp=played.length*5+skills*3+wins*5;
+ const rank=threshold.filter(n=>xp>=n).length-1;
+ return {name,rank,xp,wins,skills,n:played.length,title:ranks[rank]};
+}
+function masteryBar(name,rows){
+ const m=mastery(name,rows),max=threshold[m.rank+1]||m.xp;
+ return '<div class="master-rank tier'+m.rank+'"><b>'+esc(name)+' · '+m.title+'</b>　'+m.xp+(m.rank===4?' · 满阶':' / '+max)+'<progress value="'+m.xp+'" max="'+max+'"></progress><small>出场 '+m.n+' · 发动 '+m.skills+' · 胜率 '+(m.n?Math.round(m.wins*100/m.n)+'%':'—')+'</small></div>';
+}
+function chosen(){
+ try{return window.localStorage.getItem('miyi.frame')||''}catch{return ''}
+}
+function myFrame(name){
+ const id=chosen();if(!id)return '';
+ const h=galleryHeroes.find(h=>h.id===id);
+ return h?'honor-ring tier'+mastery(h.name).rank:'';
+}
+function wear(id){
+ if(id&&!galleryHeroes.some(h=>h.id===id&&mastery(h.name).n))return;
+ try{window.localStorage.setItem('miyi.frame',id)}catch{return toast('设置未能保存')}
+ if(state)renderGame();showCareer();
+}
+function growthPanel(rows){
+ const all=careerRows().concat(readArchive().history||[]);
+ const fav=galleryHeroes.map(h=>mastery(h.name,rows)).sort((a,b)=>b.n-a.n)[0];
+ const chosenHero=galleryHeroes.find(h=>h.id===chosen());
+ const spy=rows.filter(r=>r.faction==='spy').length;
+ const frame=chosenHero?chosenHero.name+' · '+mastery(chosenHero.name,all).title:'素面';
+ return '<section class="profile"><h3>我的将印　'+esc(frame)+'</h3><p>常用武将 '+(fav?.n?fav.name:'—')+' · 盟军 '+(rows.length-spy)+' 局 · 内应 '+spy+' 局</p>'+
+ '<details><summary>十二将熟练度与头像框</summary><p class="tiny">每局出场 +5、发动技能 +3、胜利 +5。称号与边框仅本人可见。</p><button class="small" data-action="wear" data-hero="">卸下将印</button>'+
+ galleryHeroes.map(h=>'<div class="rank-line">'+masteryBar(h.name,all)+'<button data-action="wear" data-hero="'+h.id+'" '+(all.some(r=>r.hero===h.name)?'':'disabled')+'>'+(chosenHero===h?'已佩戴':'佩戴')+'</button></div>').join('')+'</details>'+
+ '<button class="small" data-action="save-profile">导出战绩</button> <button class="small" data-action="load-profile">合并存档</button></section>';
+}
+function packageProfile(){
+ return {format:'miyi-career',version:2,rows:careerRows(),archive:readArchive(),frame:chosen()};
+}
+function mergeProfile(raw){
+ if(Array.isArray(raw))raw={format:'miyi-career',version:1,rows:raw};
+ if(raw?.format!=='miyi-career'||![1,2].includes(raw.version)||!Array.isArray(raw.rows))throw Error('格式不符');
+ const heroes=galleryHeroes.map(h=>h.name),old=readArchive(),input=raw.archive||{};
+ const known=rows=>rows.filter(x=>typeof x==='string'&&Object.hasOwn(medals,x));
+ const byId=new Map(),toText=x=>typeof x==='string'?x.slice(0,100):'';
+ const local=careerRows().concat(old.history||[]);
+ for(const r of local)byId.set(r.key,r);
+ const incoming=raw.rows.concat(input.history||[]);
+ if(incoming.length>12000)throw Error('存档过大');
+ for(const r of incoming){
+  if(!r||typeof r.key!=='string'||!r.key||r.key.length>160||!heroes.includes(r.hero)||!['ally','spy'].includes(r.faction)||typeof r.won!=='boolean')throw Error('战绩条目无效');
+  if(byId.has(r.key))continue;
+  const row={key:r.key,hero:r.hero,won:r.won,faction:r.faction,mode:r.mode==='practice'?'practice':'table',at:Number.isSafeInteger(r.at)?r.at:0,
+    used:r.used===true,passed:r.passed===true,hit:typeof r.hit==='boolean'?r.hit:null,stars:[1,2,3].includes(r.stars)?r.stars:0,badges:known(r.badges||[])};
+  for(const k of ['title','date','step','mission','difficulty','missionName'])row[k]=toText(r[k]);
+  byId.set(row.key,row);
+ }
+ const sorted=[...byId.values()].sort((a,b)=>(b.at||0)-(a.at||0));
+ const rows=sorted.slice(0,200),retired=sorted.slice(200);
+ const next={history:retired.map(compactRow),heroes:[...new Set([...old.heroes,...(input.heroes||[]).filter(h=>heroes.includes(h)),...retired.map(r=>r.hero)])],
+ badges:[...new Set([...old.badges,...known(input.badges||[]),...retired.flatMap(r=>r.badges||[])])]};
+ const storage=window.localStorage,keys=[careerKey,'miyi.archive.v1','miyi.frame'],before=keys.map(k=>storage.getItem(k));
+ try{
+  storage.setItem(keys[0],JSON.stringify(rows));storage.setItem(keys[1],JSON.stringify(next));
+  if(!chosen()&&galleryHeroes.some(h=>h.id===raw.frame&&sorted.some(r=>r.hero===h.name)))storage.setItem(keys[2],raw.frame);
+ }catch(e){
+  keys.forEach((k,i)=>{if(before[i]==null)storage.removeItem(k);else storage.setItem(k,before[i])});throw e;
+ }
+ careerCache=rows;archive=next;memoryOnly=false;return sorted.length-local.length;
+}
+function saveProfile(){
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(packageProfile())],{type:'application/json'}));
+ a.href=url;a.download='三国密议-战绩.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function loadProfile(){
+ const f=document.createElement('input');f.type='file';f.accept='.json,application/json';
+ f.onchange=async()=>{
+  if(!f.files?.length)return;
+  try{
+   if(f.files[0].size>5*1024*1024)throw Error();
+   const raw=JSON.parse(await f.files[0].text()),n=mergeProfile(raw);
+   showCareer();toast('合并完成，新增 '+n+' 局');
+  }catch{toast('导入失败，请检查战绩文件和浏览器存储空间')}
+ };f.click();
+}
 function showCareer(filter = 'all') {
   const modes = {all:'全部', practice:'单人练习', table:'房间对局'};
   const rows = careerRows().filter(row => filter === 'all' || row.mode === filter);
@@ -1629,7 +1756,7 @@ function showCareer(filter = 'all') {
   $('#career-data').innerHTML = `<div class="ledger-days">${tabs}</div>
     <div class="career-stats"><span>${rows.length} 局 · ${wins} 胜</span><span>胜率 ${percent(wins, rows.length)}</span>
     <span>技能命中 ${hits}/${attempts.length}</span></div>
-    ${medalPanel()}<p class="tiny muted">成就累计全部模式。技能命中含守义、断喝、离间、龙胆、反间完成与制衡改判。仅计自己入席的最近 200 局，${memoryOnly ? '当前仅在本页保留。' : '保存在当前浏览器。'}</p>
+    ${growthPanel(rows)}${medalPanel()}<p class="tiny muted">成就累计全部模式。技能命中含守义、断喝、离间、龙胆、反间完成与制衡改判。仅计自己入席的最近 200 局，${memoryOnly ? '当前仅在本页保留。' : '保存在当前浏览器。'}</p>
     ${history || '<p class="notice">还没有对局记录。亲自入席打完一局，就能在这里查看战绩。</p>'}`;
   const dialog = $('#career-dialog');
   if (!dialog.open) dialog.showModal();
@@ -2347,6 +2474,9 @@ document.addEventListener('click', async event => {
   if(type==='gallery')return gallery(b.dataset.id);
   if(type==='gallery-close')return $('#gallery').close();
   if(type==='gallery-preview'){sfx.warm();voice.preload();return playSkillScene(b.dataset.id,true,null,true);}
+  if(type==='save-profile')return saveProfile();
+  if(type==='load-profile')return loadProfile();
+  if(type==='wear')return wear(b.dataset.hero);
   if (type === 'career') return showCareer(b.dataset.filter);
   if (type === 'close-career') return $('#career-dialog').close();
   if (type==='mix') return showMix();
