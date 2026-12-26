@@ -4,6 +4,7 @@ const root = $('#app');
 const currentRules = '0.4';
 const solo = !!roomClient.solo;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let tracking=null;
 let session = null, state = null, info = {addresses: []};
 let entryTab = 'create', seats = [], busy = false, polling = false, connected = true;
 let actorId = '', hostReveal = false, secretReveal = false, ballotDay = null;
@@ -628,6 +629,7 @@ function receive(next) {
   if (next.phase === 'discussion' && (newest?.replyTo || newest?.respondsTo || newest?.intent) &&
       newest.id !== prev?.council?.speeches?.at(-1)?.id) pinnedSpeech = newest.id;
   logCareer(prev, next);
+  try{trackReview(next,now)}catch{recordFault('storage')}
   state = next;
   renderGame();
   if(live&&prev?.dealId===next.dealId&&next.day===prev?.day)fieldEffects(prev,next);
@@ -694,7 +696,7 @@ async function refresh() {
       toast(error.message);
     } else {
       connected = false;
-      away();
+      recordFault('network');away();
       updateClock();
     }
   } finally { polling = false; }
@@ -715,7 +717,7 @@ async function act(data, expected, message) {
     return true;
   } catch (error) {
     if (active !== session) return false;
-    if (error.retryable || error.paused) connected = false;
+    if (error.retryable || error.paused) {connected = false;recordFault('retry')}
     updateClock();
     if (epoch === privacyEpoch) toast(error.message);
     if (error.status === 409) setTimeout(refresh, 0);
@@ -1525,11 +1527,15 @@ function evaluateSeat(game, player) {
       return hit ? moment(night.day, '声震军帐', '断喝打断了' + target + '的夜技', true)
         : moment(night.day, '横矛试探', target + '当夜没有发动技能', false);
     }
+    if(heroId==='xiang')return moment(night.day,'枭姬示警',target+' · '+skill.result,['有行动','无行动'].includes(skill.result));
+    if(heroId==='xun')return moment(night.day,'王佐察人',skill.targets.map(name).join('、')+' · '+skill.result,skill.result==='至少一名内应');
+    if(heroId==='jia')return moment(night.day,'毒计遮掩',target+' · '+skill.result,night.skills.some(s=>s.result==='情报受阻'&&s.targets.includes(skill.targets[0])));
     const title = heroId === 'zhuge' ? '观星辨势' : '鹰视探营';
     return moment(night.day, title, skill.targets.map(name).join('与') + ' · ' + skill.result);
   }
   for (const vote of game.voteHistory) {
     const {day, duel, diaochan, saved, executed} = vote;
+    if(heroId==='huang'&&vote.pin)return moment(day,'定军锁票','锁定'+name(vote.pin)+'的首投');
     if(vote.balance?.actor===id)return moment(day,'制衡重议','让'+vote.balance.candidates.map(name).join('、')+'重新受投',vote.candidate!==vote.balance.original);
     if (heroId === 'liu' && saved && executed === id) return moment(day, '以身相代', '发动共患难，代' + name(saved) + '出局');
     if (heroId === 'lv' && duel) return moment(day, '阵前搦战', '向' + name(duel[1]) + '发起挑战，锁定两席');
@@ -1650,7 +1656,7 @@ function medalPanel(){
   if(all.some((r,i)=>r.won&&all[i+1]?.won&&all[i+2]?.won))claimed.add('streak');
   if(galleryHeroes.filter(h=>mastery(h.name,all).rank>=2).length>=3)claimed.add('veteran');
   if(galleryHeroes.some(h=>new Set(all.filter(r=>r.hero===h.name&&r.won).map(r=>r.faction)).size===2))claimed.add('versatile');
-  return '<details class="badge-list"><summary>个人成就 · '+claimed.size+' / 20　武将历练 '+count+' / 12</summary>'+
+  return '<details class="badge-list"><summary>个人成就 · '+claimed.size+' / 20　武将历练 '+count+' / '+galleryHeroes.length+'</summary>'+
     Object.entries(medals).map(([key,[name,rule]])=>'<div><b class="'+(claimed.has(key)?'gold':'muted')+'">'+(claimed.has(key)?'已达成':'未达成')+' · '+name+'</b><small>'+rule+'</small></div>').join('')+'</details>';
 }
 function logCareer(prev, next) {
@@ -1793,7 +1799,7 @@ function showCareer(filter = 'all') {
   $('#career-data').innerHTML = `<div class="ledger-days">${tabs}</div>
     <div class="career-stats"><span>${rows.length} 局 · ${wins} 胜</span><span>胜率 ${percent(wins, rows.length)}</span>
     <span>技能命中 ${hits}/${attempts.length}</span></div>
-    ${growthPanel(rows)}${medalPanel()}<p class="tiny muted">成就累计全部模式。技能命中含守义、断喝、离间、龙胆、反间完成与制衡改判。仅计自己入席的最近 200 局，${memoryOnly ? '当前仅在本页保留。' : '保存在当前浏览器。'}</p>
+    <button data-action="analysis-open">对局统计与反馈</button>${growthPanel(rows)}${medalPanel()}<p class="tiny muted">成就累计全部模式。技能命中含守义、断喝、离间、龙胆、反间完成、制衡改判、枭姬示警、王佐探到内应与毒计阻断查验。仅计自己入席的最近 200 局，${memoryOnly ? '当前仅在本页保留。' : '保存在当前浏览器。'}</p>
     ${history || '<p class="notice">还没有对局记录。亲自入席打完一局，就能在这里查看战绩。</p>'}`;
   const dialog = $('#career-dialog');
   if (!dialog.open) dialog.showModal();
@@ -2338,7 +2344,7 @@ function lineupPanel(){
     '</div><button class="primary" data-action="roster-apply" '+(selection.length===8?'':'disabled')+'>确认阵容 · '+selection.length+' / 8</button> <button class="secondary" data-action="roster-cancel">取消</button>':'';
   return '<section class="panel lineup"><div class="panel-head"><h2>点将台</h2><span class="tag">'+lineupNames[mode]+'</span></div>'+
     (edit?'<div class="button-row">'+options+'</div>':'')+'<p class="tiny muted">'+hint[mode]+(edit?' 更改阵容后需重新准备。':'')+'</p>'+
-    (edit?'<div class="button-row"><button class="secondary small" data-action="new-generals">四将同台 · 载入推荐阵容</button><button class="secondary small" data-action="guard-generals">守义援军 · 载入推荐阵容</button></div>':'')+
+    (edit?'<div class="button-row"><button class="secondary small" data-action="all-stars">群英荟萃 · 四位新将</button><button class="secondary small" data-action="new-generals">四将同台 · 载入推荐阵容</button><button class="secondary small" data-action="guard-generals">守义援军 · 载入推荐阵容</button></div>':'')+
     (selection||mode==='custom'||mode==='classic'?formationPanel(selection||(mode==='classic'?state.heroes.slice(0,8).map(h=>h.id):ids)):'')+
     (state.lineup.assessment?'<p class="notice">查验 '+state.lineup.assessment.info+' · 保护 '+state.lineup.assessment.guard+' · 控票 '+state.lineup.assessment.control+'　'+esc(state.lineup.assessment.advice)+'</p>':'')+
     (state.lineup.watch?'<p class="notice">这套阵容没有观星，建议结合公开票型判断。建议换入诸葛亮补充查验，或用「守义援军」练习防守。</p>':
@@ -2383,7 +2389,7 @@ function renderGame() {
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
     <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
-    ${result}${storyPanel()}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
+    ${result}${winner&&reviewAllowed(state)?ratingPanel():''}${storyPanel()}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
@@ -2476,6 +2482,10 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if(type==='analysis-open')return analysisDialog();
+  if(type==='rating-save')return saveRating();
+  if(type==='report-save')return exportReport();
+  if(type==='analysis-close')return $('#analysis-dialog')?.close();
   if(type==='setup-room')return setupRoom();
   if(type==='dispatch')return showDispatch();
   if(type==='point')return pointSeat(b.dataset.id);
@@ -2682,9 +2692,12 @@ document.addEventListener('click', async event => {
     case 'guard-generals':
       selection=null;
       return send({type:'lineup',mode:'custom',ids:['diao','guan','guo','sun','zhang','zhao','zhou','zhuge']},'守义援军已入选');
+    case 'all-stars':
+      selection=null;
+      return send({type:'lineup',mode:'custom',ids:['xiang','xun','huang','jia','liu','guan','zhou','cao']},'孙尚香、荀彧、黄忠、贾诩已入选');
     case 'new-generals':
       selection=null;
-      return send({type:'lineup',mode:'custom',ids:['guo','liu','lv','sun','zhang','zhao','zhou','zhuge']},'四位新将已入选，准备后随机发将');
+      return send({type:'lineup',mode:'custom',ids:['guo','liu','lv','sun','zhang','zhao','zhou','zhuge']},'赵云、周瑜、郭嘉、孙权已入选');
     case 'lineup':
       if(b.dataset.id==='custom'){selection=state.lineup.ids.length?[...state.lineup.ids]:state.heroes.slice(0,8).map(h=>h.id);return renderGame();}
       selection=null;
@@ -2774,7 +2787,6 @@ async function boot() {
   }, 250);
   setInterval(updateClock, 500);
 }
-boot();
 
 
 // A scripted table, isolated from saved practice games and live rooms.
@@ -3180,3 +3192,109 @@ function storyPanel(){
  (state.phase==='reading'?'<p>'+who+'「'+line+'」</p>':'')+
  (state.phase==='ended'?'<p>'+(state.branching?'推演结局不计入存档。':v.task?'印记已得 · '+end:v.won?'胜局通关。重演可补取印记。':'此战失利，暂且回营重整。')+'</p><button data-action="chronicle">查看章节与后续</button>':'')+'</section>';
 }
+
+// End-of-game diagnostics contain only enumerated game data. Never copy a room or an error message.
+function reviewAllowed(s){
+ return !!(s?.you&&s.dealId&&s.recap&&s.phase==='ended'&&!s.branching&&!s.isHost&&!s.spectator);
+}
+function reportRows(){
+ try{const list=JSON.parse(localStorage.getItem('miyi.reviews.v1'));return Array.isArray(list)?list.slice(0,100):[]}catch{return []}
+}
+function reportKey(s){return s.dealId+'/'+s.you.id}
+function recordFault(code){
+ if(tracking&&['network','retry','script'].includes(code)&&!tracking.errors.includes(code))tracking.errors.push(code);
+}
+window.addEventListener('error',()=>recordFault('script'));
+window.addEventListener('unhandledrejection',()=>recordFault('script'));
+function sanitizedReport(raw){
+ const hero=id=>galleryHeroes.some(h=>h.id===id)?id:null;
+ const int=n=>Number.isSafeInteger(n)&&n>=0&&n<1e7?n:0;
+ const array=v=>Array.isArray(v)?v.slice(0,160):[];
+ const phases='reading night discussion voting revote defense diaochan rescue balance intrigue bequest day_result'.split(' ');
+ return {
+  version:/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(raw.version))?String(raw.version):'unknown',
+  mode:['practice','story','march','room'].includes(raw.mode)?raw.mode:'practice',
+  hero:hero(raw.hero),won:raw.won===true,used:raw.used===true,hit:typeof raw.hit==='boolean'?raw.hit:null,
+  kit:typeof raw.kit==='boolean'?raw.kit:null,lineup:array(raw.lineup).map(hero).filter(Boolean).slice(0,8),
+  seconds:Object.fromEntries(phases.filter(k=>Number.isFinite(raw.seconds?.[k])).map(k=>[k,int(raw.seconds[k])])),
+  partial:!!raw.partial,errors:array(raw.errors).filter(k=>['network','retry','script'].includes(k)),
+  skills:array(raw.skills).filter(x=>hero(x?.hero)).map(x=>({day:int(x.day),hero:hero(x.hero),phase:phases.includes(x.phase)?x.phase:'discussion'})),
+  votes:array(raw.votes).map(x=>({day:int(x?.day),runoff:!!x?.runoff,ballots:array(x?.ballots).slice(0,8).map(b=>[hero(b?.[0]),hero(b?.[1]),b?.[2]===2?2:1])})),
+  scores:array(raw.scores).slice(0,6).map(v=>int(v)>=1&&v<=5?v:0)
+ };
+}
+function reviewSnapshot(s,clock,version){
+ const p=s.players.find(x=>x.id===s.you.id),id=k=>s.players.find(x=>x.id===k)?.heroId;
+ const votes=[],skills=[];
+ const skill=(day,hero,phase)=>{if(hero&&!skills.some(x=>x.hero===hero))skills.push({day,hero,phase})};
+ for(const n of s.recap.nights)for(const row of n.skills)skill(n.day,id(row.actor),'night');
+ for(const e of s.recap.extraEvents||[])skill(e.day,id(e.actor),e.kind==='guo'?'bequest':'intrigue');
+ for(const v of s.voteHistory){
+  for(const [r,runoff] of [[v,false],[v.revote,true]])if(r)votes.push({day:v.day,runoff,ballots:r.ballots.map(b=>[id(b.voter),id(b.finalTarget),b.weight])});
+  if(v.pin)skill(v.day,'huang','discussion');
+  if(v.duel)skill(v.day,'lv','discussion');
+  if(v.ballots.some(b=>b.weight===2))skill(v.day,'cao','discussion');
+  if(v.diaochan)skill(v.day,'diao','diaochan');
+  if(v.balance)skill(v.day,'sun','balance');
+  if(v.saved)skill(v.day,'liu','rescue');
+ }
+ const order=['night','discussion','intrigue','diaochan','balance','rescue','bequest'];
+ skills.sort((a,b)=>a.day-b.day||order.indexOf(a.phase)-order.indexOf(b.phase));
+ return sanitizedReport({version,hero:p.heroId,won:s.winner===p.faction,used:p.skillUsed,hit:evaluateSeat(s,p).hit,
+  kit:s.you.card?!!s.you.card.spent:null,mode:s.story?'story':s.expedition?'march':s.practice?'practice':'room',
+  lineup:s.players.map(p=>p.heroId).sort(),seconds:Object.fromEntries(Object.entries(clock.ms).map(([k,v])=>[k,Math.round(v/1000)])),
+  errors:clock.errors,partial:clock.partial,skills,votes});
+}
+function trackReview(s,now){
+ if(!s.you||!s.dealId||s.branching||s.isHost||s.spectator||s.phase==='lobby')return;
+ const key=reportKey(s);
+ if(tracking?.key!==key)tracking={key,ms:{},errors:[],partial:s.phase!=='reading',at:now};
+ const c=tracking;
+ if(c.phase&&!c.paused)c.ms[c.phase]=(c.ms[c.phase]||0)+Math.max(0,now-c.at);
+ c.at=now;c.phase=s.phase;c.paused=!!s.timerPausedAt;
+ if(!reviewAllowed(s))return;
+ const rows=reportRows();if(rows.some(r=>r.key===key))return;
+ const data=reviewSnapshot(s,c,info.version);
+ localStorage.setItem('miyi.reviews.v1',JSON.stringify([{key,data},...rows].slice(0,100)));
+}
+function ratingPanel(){
+ const data=reportRows().find(x=>x.key===reportKey(state))?.data;
+ if(!data)return '';
+ return '<details class="panel rating"><summary>本局反馈 · 自愿填写 · 仅保存在本机</summary><p>1 分最低，5 分最高。可只选感兴趣的项目。</p><div class="rate-items">'+
+ ['趣味','阵营平衡','陪练表现','操作顺手','节奏','再玩意愿'].map((name,i)=>'<label>'+name+'<select aria-label="'+name+'">'+[0,1,2,3,4,5].map(v=>'<option value="'+v+'" '+(v===data.scores?.[i]?'selected':'')+'>'+(v?v+' 分':'跳过')+'</option>').join('')+'</select></label>').join('')+
+ '</div><div class="button-row"><button data-action="rating-save">保存评分</button><button data-action="analysis-open">本机统计</button><button data-action="report-save">导出本局诊断</button></div><p class="tiny">文件包含版本、阵容、本人武将与胜负、各阶段用时、技能、票簿、异常类别和已保存评分。请自行决定是否分享。</p></details>';
+}
+function saveRating(){
+ if(!reviewAllowed(state))return;
+ const rows=reportRows(),r=rows.find(x=>x.key===reportKey(state));if(!r)return;
+ r.data.scores=Array.from(document.querySelectorAll('.rate-items select'),s=>Number(s.value));
+ try{localStorage.setItem('miyi.reviews.v1',JSON.stringify(rows));toast('已保存在本机')}catch{toast('本机空间不足，未保存')}
+}
+function exportReport(){
+ if(!reviewAllowed(state))return;
+ const r=reportRows().find(x=>x.key===reportKey(state));if(!r)return;
+ const data=JSON.stringify(sanitizedReport(r.data),null,2),a=document.createElement('a');
+ const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.href=url;a.download='三国密议-本局诊断.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+
+function analysisDialog(){
+ const d=document.createElement('dialog');d.id='analysis-dialog';document.body.append(d);
+ const rows=reportRows().filter(r=>r?.data).map(r=>sanitizedReport(r.data)),sample=rows.filter(r=>!r.partial);
+ const pct=(n,t)=>t?Math.round(n/t*100)+'%':'—',avg=a=>a.length?(a.reduce((s,x)=>s+x,0)/a.length).toFixed(1):'—';
+ const kits=rows.filter(r=>r.kit!==null),stars=rows.map(r=>r.scores[5]).filter(Boolean);
+ const combos=new Map();
+ for(const r of rows){
+  const key=r.lineup.map(id=>galleryHeroes.find(h=>h.id===id).name).join(' · ');
+  const item=combos.get(key)||[0,0];item[0]++;item[1]+=+r.won;combos.set(key,item);
+ }
+ d.innerHTML='<button class="small" data-action="analysis-close">返回</button><h2>本机军报 · '+rows.length+' 局</h2><p>最近 100 局亲自入席记录，含剧情和征战。时长按本页完整观察的对局估算，扣除主持暂停。</p>'+
+ '<div class="survey-grid"><span>平均用时<b>'+avg(sample.map(x=>Object.values(x.seconds).reduce((a,b)=>a+b,0)/60))+' 分钟</b></span><span>锦囊使用<b>'+pct(kits.filter(x=>x.kit).length,kits.length)+'</b></span><span>再玩意愿<b>'+avg(stars)+' / 5</b></span></div>'+
+ '<p>个人选将与战绩 · 命中只计可明确判断的技能，未使用或不适用显示 —。</p><table><thead><tr><th>武将</th><th>出场</th><th>胜率</th><th>发动</th><th>命中</th></tr></thead><tbody>'+
+ galleryHeroes.map(h=>{const all=rows.filter(r=>r.hero===h.id),t=all.filter(r=>r.hit!==null&&r.used);
+ return '<tr><td>'+h.name+'</td><td>'+all.length+' · '+pct(all.length,rows.length)+'</td><td>'+pct(all.filter(x=>x.won).length,all.length)+'</td><td>'+pct(all.filter(x=>x.used).length,all.length)+'</td><td>'+pct(t.filter(x=>x.hit).length,t.length)+'</td></tr>'}).join('')+
+ '</tbody></table><h3>常用阵容 · 个人胜率</h3>'+([...combos].sort((a,b)=>b[1][0]-a[1][0]).slice(0,5).map(([k,[n,w]])=>'<p>'+k+'<br>'+n+' 局 · '+pct(w,n)+'</p>').join('')||'打完首局后可查看。')+
+ '<h3>自愿反馈 · 均分</h3>'+['趣味','阵营平衡','陪练表现','操作顺手','节奏','再玩意愿'].map((name,i)=>{const a=rows.map(x=>x.scores[i]).filter(Boolean);return '<p>'+name+'　'+avg(a)+'　（'+a.length+' 份）</p>'}).join('');
+ d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
+}
+
+boot();

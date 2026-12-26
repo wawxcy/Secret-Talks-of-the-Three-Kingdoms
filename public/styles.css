@@ -1195,3 +1195,13 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
  .cover h1.cover-title{margin:4px 0;font-size:clamp(42px,7vw,78px)}
  .cover .command-hall{gap:6px;margin-block:10px}
 }
+
+#analysis-dialog{width:min(620px,94vw);max-height:86svh;overflow:auto;padding:22px;background:#171b1c;color:#ebdfcc;border:1px solid #88653b}
+#analysis-dialog p,.rating p{line-height:1.6;color:#c9bda9;font-size:14px}
+#analysis-dialog table{width:100%;font-size:clamp(12px,3vw,15px);text-align:center;border-collapse:collapse}
+#analysis-dialog :is(th,td){padding:7px 1px;border-bottom:1px solid #594731}
+#analysis-dialog h2,#analysis-dialog h3,#analysis-dialog th,.rating summary{color:#ebc884}
+.rating summary{cursor:pointer}
+.survey-grid,.rate-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:14px 0}
+.survey-grid span,.rate-items label{display:grid;gap:6px;background:#282420;padding:10px;color:#deb87b}
+.survey-grid b{color:#f3ead8;font-size:18px}

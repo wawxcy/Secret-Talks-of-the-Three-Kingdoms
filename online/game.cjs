@@ -999,7 +999,7 @@ function tally(room, targets = null) {
     room.voteHistory = voteHistory(room);
     reportWatch(room,ballots);
     room.lastVote = {
-      day: room.day, ...(room.council.cards?{cards:room.council.cards}:{}), ballots, counts, forced, duel: room.council.duel, swap, diaochan, revote: null,
+      day: room.day, ...(room.council.pin?{pin:room.council.pin}:{}), ...(room.council.cards?{cards:room.council.cards}:{}), ballots, counts, forced, duel: room.council.duel, swap, diaochan, revote: null,
       candidate: null, executed: null, saved: null, tie: false
     };
   }

@@ -103,3 +103,15 @@ test('桃园结义 · 关张赴约',()=>{
  act('propose',{kind:'ally',peer:r.players.find(p=>p.heroId==='guan').id,target:r.players.find(p=>p.heroId==='zhang').id});
  assert(r.story.pact);
 });
+
+const app17=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/app.js'),'utf8');
+const report17=Function('galleryHeroes',app17.slice(app17.indexOf('function sanitizedReport('),app17.indexOf('function reviewSnapshot('))+';return sanitizedReport')(g.ALL_HEROES);
+for(const key of ['nickname','sent','token','private','notes','chat','room','hostToken','inviteKey','password','attack','faction','messages'])
+ test('诊断导出剔除 '+key,()=>{
+  const secret='绝密测试-'+key;
+  const v=report17({[key]:secret,hero:'xun',version:secret,kit:secret,lineup:['xiang',secret],mode:secret,
+   votes:[{day:1,[key]:secret,ballots:[['xun','liu',1,secret],[secret,secret,secret]]}],
+   skills:[{hero:'xiang',[key]:secret,phase:secret}],seconds:{night:21,[key]:secret},errors:[secret,'network'],scores:[4,secret]});
+  assert(!JSON.stringify(v).includes(secret));assert.deepEqual(v.lineup,['xiang']);assert.equal(v.seconds.night,21);
+  assert.equal(v.votes[0].ballots[0][1],'liu');assert.deepEqual(v.errors,['network']);assert.deepEqual(report17(v),v);
+ });
