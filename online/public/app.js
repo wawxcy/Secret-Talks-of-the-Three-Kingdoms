@@ -1094,13 +1094,13 @@ function spotlight({actor,line}){
  const origin=state.council.speeches.find(l=>l.id===(line.topic||line.respondsTo||line.replyTo));
  const opponent=origin?.actor===actor?state.council.speeches.find(l=>l.id===line.respondsTo)?.actor:origin?.actor||line.target;
  const pair=person(opponent)&&opponent!==actor&&(origin||line.citation||line.intent==='pact'||line.intent==='accuse'||line.intent==='interrogate');
- const fierce=['joint','press','accuse','counter','doubt','expose','rally'].includes(line.position||line.citation?.mode||line.move||line.intent)||/质疑|可疑|敢|怀疑/.test(line.text);
+ const fierce=line.feeling==='愤怒'||line.feeling==='警惕'||['joint','press','accuse','counter','doubt','expose','rally'].includes(line.position||line.citation?.mode||line.move||line.intent)||/质疑|可疑|敢|怀疑/.test(line.text);
  const side=(id,hot)=>'<div>'+expression(person(id).heroId,hot)+'<b>'+esc(heroName(id))+'</b></div>';
  const evidence=line.citation?.quote||origin?.citation?.quote;
  const called=origin&&line.respondsTo;
  const excerpt=called?line.text:(origin||line).text;
  const proof=evidence||((called||line.topic)&&origin?.text!==excerpt?origin?.text:null);
- return '<div class="face-off'+(pair?' crossed':'')+'">'+side(actor,fierce)+'<div><small>'+(line.topic?'舌战 · 第 '+line.round+' 轮':line.citation?'帐前对质':pair?'两席交锋':'主将陈词')+'</small><p>'+esc(excerpt.slice(0,120))+'</p>'+(proof?'<small class="proof-strip">原话 · '+esc(proof.slice(0,80))+'</small>':'')+'</div>'+(pair?side(opponent,!fierce):'')+'</div>';
+ return '<div class="face-off'+(pair?' crossed':'')+'">'+side(actor,fierce)+'<div><small>'+(line.feeling?esc(line.feeling)+' · ':'')+(line.topic?'舌战 · 第 '+line.round+' 轮':line.citation?'帐前对质':pair?'两席交锋':'主将陈词')+'</small><p>'+esc(excerpt.slice(0,120))+'</p>'+(proof?'<small class="proof-strip">原话 · '+esc(proof.slice(0,80))+'</small>':'')+'</div>'+(pair?side(opponent,!fierce):'')+'</div>';
 }
 function floorText({actor, line}) {
   const p = person(actor);

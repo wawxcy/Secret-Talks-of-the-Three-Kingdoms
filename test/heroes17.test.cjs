@@ -74,3 +74,13 @@ for(const id of ['xiang','xun','huang','jia']) test('群英演出与联机资源
  }
  assert.match(read('public/styles.css').toString(),new RegExp('theme-'+id));
 });
+
+for(const h of g.ALL_HEROES)test(h.name+' 对质只引用已公开事实',()=>{
+ const {r,p}=table(),[a,b]=p;b.heroId=h.id;
+ const turn={target:b.id,actor:a.id,position:'back',intent:'debate',topic:'first'};
+ r.council.speeches=[turn];
+ assert.equal(g.reaction(r,b,turn).mood,'信任');r.council.speeches.unshift({...turn,position:'press'});
+ assert.equal(g.reaction(r,b,turn).mood,'得意');
+ const res=g.reaction(r,b,{...turn,position:'proof'});
+ assert(['慌乱','愤怒'].includes(res.mood));assert.equal(res.evidence,'');
+});

@@ -1790,9 +1790,10 @@ function heroTitle(room, id) {
   return heroOf(room, p)?.name || p.name;
 }
 // 两阵营使用同一套公开口径。私下是否说谎只影响这一次陈述，不存入发言记录。
-function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation, topic, round, position}) {
+function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation, topic, round, position, feeling}) {
   return {id, day, actor, kind: kind === 'defense' ? 'defense' : 'discussion', target: target ?? null, text,
     ...(topic ? {topic,round,position} : {}),
+    ...(feeling ? {feeling} : {}),
     ...(citation ? {citation} : {}), ...(intent ? {intent} : {}), ...(respondsTo ? {respondsTo} : {}),
     ...(replyTo ? {replyTo, askedBy, move:move || 'ask'} : {})};
 }
@@ -1996,6 +1997,24 @@ function publicEvidence(room,ref){
   return {actor:b.voter,quote:stamp+(ref.kind==='first'?'首投':'加投')+(forced?'未交，按弃票计':b.finalTarget?'投给'+name(b.finalTarget):'弃票'),ballot:b,forced,vote};
 }
 // Only plain public facts enter the dialogue renderer. New renderers can consume this same packet.
+// Every explanation is reconstructed from completed public records and the current exchange.
+function reaction(room,bot,turn){
+ const lines=room.council.speeches;
+ const self=turn.target===bot.id,peer=self?turn.actor:turn.target;
+ const prior=lines.filter(x=>x!==turn&&x.actor===turn.actor&&x.target===turn.target&&x.intent==='debate'&&x.topic===turn.topic);
+ const yesterday=voteHistory(room).find(v=>v.day===room.day-1);
+ const ballot=yesterday?.ballots.find(b=>b.voter===peer&&!b.masked&&!yesterday.forced?.includes(peer));
+ const fact=earlierConflict(room,peer);
+ const backed=turn.position==='back';
+ const repeated=prior.some(x=>['press','withdraw','proof'].includes(x.position));
+ const attack=TRAITS[bot.heroId][3],caution=TRAITS[bot.heroId][2];
+ const evidence=fact|| (ballot?publicEvidence(room,{kind:'first',id:peer,day:yesterday.day}).quote:'');
+ const mood=backed?(prior.length&&self?'得意':'信任'):self&&repeated?(attack>=4?'愤怒':'慌乱'):
+  self&&attack>=4&&turn.position==='press'?'愤怒':fact||ballot?.originalTarget===bot.id||caution>=4?'警惕':'冷静';
+ const words={冷静:'把前后两句话分开看。',警惕:'我还留着一个疑问。',愤怒:'休要咄咄逼人！',慌乱:'且慢，容我理一理。',信任:'这句声援我记下了。',得意:'看来方才的话没有白说。'};
+ const shift=prior.at(-1)?.position==='back'&&!backed?'方才还在声援，如今又有疑问？':repeated&&self?'这个话头还要追下去？':'';
+ return {mood,evidence,lead:shift+words[mood]};
+}
 function argumentPacket(room,root,speaker,side,round){
   const fact=publicEvidence(room,{kind:'speech',day:room.day,id:root.id});
   const ballots=voteHistory(room).at(-1);
@@ -2005,14 +2024,14 @@ function argumentPacket(room,root,speaker,side,round){
   return {quote:fact.quote,point,side,round,speaker:speaker.heroId,subject:heroTitle(room,root.actor),self:speaker.id===root.actor,
     focus:root.target?heroTitle(room,root.target):'这桩事'};
 }
-function argue({point,side,round,speaker,subject,self,focus}){
+function argue({point,side,round,speaker,subject,self,focus,tone=''}){
  const t=TEMPER[speaker], risk=TRAITS[speaker][3];
  const opening=self?['我说的正是'+focus+'。','再说一句，方才的判断我认。','我把话放在这里。']:
     [subject+'，且慢。','诸位再想一想。','我来作最后一问。'];
  const detail=point || (self?'诸位可把我的原话和今日首投对照。':'今日这番话，开票后自可核实。');
  const words=side>0?(self?'质疑我，也该拿出票簿来。':risk>3?'请他现在就表明票向。':'我对他的说法还有疑问。')
    :side<0?(self?'多谢作证，诸位也请另找旁证。':'眼下我愿暂信他一回。'):'单凭这句话，还断不了阵营。';
- return t.reply+opening[round-1]+detail+words;
+ return t.reply+tone+opening[round-1]+detail+words;
 }
 const TREATIES={ally:'请求结盟',joint:'联合指控',vouch:'公开担保',turn:'策反试探'};
 function answerPact(room,pact,player,accept){
@@ -2135,7 +2154,8 @@ function interrogate(room,p,{target,key}){
   night:called.faction==='spy'&&nature(called,room.day).deceit>=4?'昨夜我一直按兵未动。你有相反的证据吗？':room.botMemory?.[target]?.some(n=>n.day===room.day)?'我手上有昨夜的线索。先让其他人表态，我再决定是否公开。':'我不打算交代夜里的细节，先拿公开证据说话。',
   pledge:pledge?'我在第'+pledge.day+'日已立状，请核对原文。':nature(called,room.day).risk>=3?'我愿意表态，但请以稍后实际军令为准。':'现在押票太早，我先保留意见。'
  }[key];
- lines.push({id:uid(),day:room.day,kind:'discussion',actor:target,target:p.id,respondsTo:root.id,stance:0,text:TEMPER[called.heroId].reply+text});
+ const tone=reaction(room,called,root);
+ lines.push({id:uid(),day:room.day,kind:'discussion',actor:target,target:p.id,respondsTo:root.id,stance:0,feeling:tone.mood,text:TEMPER[called.heroId].reply+tone.lead+text+(tone.evidence?'也请核对，'+tone.evidence:'')});
  if(called.card?.key==='reply'&&!called.card.spent)playCard(room,called);
  const third=living(room).find(x=>x.simulated&&x!==called&&x!==p);
  if(!third)return;
@@ -2162,9 +2182,11 @@ function debate(room,player,{id,move}){
  for(const bot of [defendant,...third.slice(0,move==='audit'?2:1)].filter(Boolean)){
    const suspicion=botSuspicion(room,bot).get(root.actor)||0;
    const side=bot===defendant?stance:suspicion>10?1:suspicion< -8?-1:0;
-   const packet=argumentPacket(room,root,bot,side,round);
+   const packet=argumentPacket(room,root,bot,side,round),tone=reaction(room,bot,turn);
+   if(tone.evidence)packet.point=tone.evidence;
+   packet.tone=tone.lead;
    lines.push({id:uid(),kind:'discussion',actor:bot.id,topic:id,round,day:room.day,target:bot===defendant?player.id:root.actor,
-     respondsTo:turn.id,stance:side,text:argue(packet)});
+     respondsTo:turn.id,stance:side,feeling:tone.mood,text:argue(packet)});
  }
 }
 function confront(room,player,{ref,mode}){
