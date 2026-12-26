@@ -248,7 +248,14 @@ const LEVELS = {
   normal: {name:'群雄逐鹿', bluff:60, hint:'军议 30 秒。武将结合技能、发言和票簿判断。'},
   hard: {name:'运筹帷幄', bluff:78, hint:'内应更善伪装，众将会抓住失信记录，集中投向高嫌疑席。'}
 };
+const CAMPAIGNS={
+ hulao:{hero:'lv',name:'虎牢关之战',roster:'lv liu zhang guan cao diao sima zhao',story:'关前战鼓催阵。先锋吕布须当众点将，逼内应应战。',goal:'首夜免袭。搦战并活过那轮放逐。',bonus:['对手是内应且被放逐','盟军获胜']},
+ guandu:{hero:'cao',name:'官渡疑云',roster:'cao guo sima zhang guan liu sun zhao',story:'乌巢粮道泄密，军报只够撑过两日。曹操须在第二日落幕前锁定内应。',goal:'首夜免袭。前两日内亲自投中并放逐一名内应。',bonus:['用挟令的双票命中当日被放逐的内应','盟军获胜']},
+ chibi:{hero:'zhou',name:'赤壁暗谋',roster:'zhou sun cao guo diao zhuge zhao guan',story:'连营灯火忽明忽暗。周瑜设下反间计，须辨出谁在借风点火。',goal:'首夜免袭。收齐反间密选，当天发言并投中一名内应。',bonus:['两人密选不同','盟军获胜']},
+ wuzhang:{hero:'zhuge',name:'五丈原残局',roster:'zhuge sima guan zhao cao guo liu zhang',story:'粮道已断，两名盟军离营。四名盟军对两名内应，一步之差便会失守。',goal:'首夜免袭。以四对二的残局赢得盟军胜利。',bonus:['观星未被打断','本人存活至终局']}
+};
 const MISSIONS = {
+  ...CAMPAIGNS,
   escort:{name:'长坂援军',hero:'zhao',replace:'guan',goal:'以赵云发动龙胆，成功代一名盟军承受暗杀。'},
   inquiry:{name:'赤壁问心',hero:'zhou',replace:'zhang',goal:'反间得到不同答案后，在当天投中并放逐一名内应。'},
   letter:{name:'临终密信',hero:'guo',replace:'zhuge',goal:'郭嘉出局后用遗计查出内应，之后该内应被放逐。'},
@@ -262,6 +269,11 @@ function setupMission(room) {
   const mission = MISSIONS[room.mission];
   if (!room.practice || !mission) return;
   const owner = getPlayer(room,room.ownerId);
+  if(mission.roster){
+    const ids=mission.roster.split(' ');
+    room.players.forEach((p,i)=>p.heroId=ids[i]);
+    log(room,mission.story);
+  }
   if(mission.replace)room.players.find(p=>p.heroId===mission.replace).heroId=mission.hero;
   const hero = room.players.find(p => p.heroId === mission.hero);
   [owner.heroId,hero.heroId] = [hero.heroId,owner.heroId];
@@ -269,6 +281,11 @@ function setupMission(room) {
   if (owner.faction !== faction) {
     const substitute = shuffle(room.players.filter(p => p.faction === faction))[0];
     [owner.faction,substitute.faction] = [substitute.faction,owner.faction];
+  }
+  if(room.mission==='wuzhang'){
+    for(const p of shuffle(room.players.filter(p=>p!==owner && p.faction==='ally')).slice(0,2)){
+      p.alive=false;p.retired=true;
+    }
   }
   if (room.mission === 'lone') {
     const allies = shuffle(room.players.filter(p => p.faction === 'ally'));
@@ -281,10 +298,28 @@ function setupMission(room) {
     log(room, '残局开场，两名盟军和一名内应已出局，五人继续军议。');
   }
 }
+function campaignScore(room){
+ if(!room.practice||!CAMPAIGNS[room.mission]||room.phase!=='ended')return null;
+ const owner=getPlayer(room,room.ownerId),me=owner.id,won=room.winner==='ally';
+ const votes=voteHistory(room),spy=id=>!!id&&getPlayer(room,id).faction==='spy';
+ const hit=b=>b.voter===me&&spy(b.finalTarget);
+ const duel=votes.find(v=>v.duel?.[0]===me);
+ const poll=room.extraEvents?.find(e=>e.kind==='zhou'&&e.actor===me&&e.same!==null);
+ const lines=room.councilHistory.find(c=>c.day===poll?.day)?.lines||(room.day===poll?.day?room.council?.speeches:[])||[];
+ const conditions={
+   hulao:[!!duel&&duel.executed!==me,!!duel&&duel.executed===duel.duel[1]&&spy(duel.executed),won],
+   guandu:[votes.some(v=>v.day<=2&&(v.revote||v).ballots.some(b=>hit(b)&&b.finalTarget===v.executed)),
+   votes.some(v=>v.ballots.some(b=>hit(b)&&b.weight===2&&b.finalTarget===v.executed)),won],
+   chibi:[!!poll&&lines.some(s=>s.actor===me&&s.intent||s.askedBy===me)&&votes.some(v=>v.day===poll.day&&[...v.ballots,...(v.revote?.ballots||[])].some(hit)),poll?.same===false,won],
+   wuzhang:[won,room.nightHistory.some(n=>n.skills.some(s=>s.actor===me&&!s.blocked)),owner.alive]
+ }[room.mission];
+ return {stars:conditions[0]?conditions.filter(Boolean).length:0,conditions};
+}
 function missionResult(room) {
   if (!room.practice || !room.mission || room.phase !== 'ended') return null;
   const owner = getPlayer(room,room.ownerId);
   const won = owner.faction === room.winner;
+  if(CAMPAIGNS[room.mission])return campaignScore(room).stars>0;
   switch (room.mission) {
     case 'escort':return room.nightHistory.some(n=>n.escort===owner.id);
     case 'inquiry':return room.extraEvents.some(e=>e.kind==='zhou' && e.actor===owner.id && e.same===false &&
@@ -304,7 +339,7 @@ function missionResult(room) {
 }
 function practiceSettings(room) {
   if (!room.practice) return null;
-  return {difficulty:room.difficulty || 'normal', mission:room.mission || '', passed:missionResult(room),
+  return {difficulty:room.difficulty || 'normal', mission:room.mission || '', passed:missionResult(room), campaign:campaignScore(room),
     levels:Object.entries(LEVELS).map(([id,{name,hint}]) => ({id,name,hint})),
     challenges:Object.entries(MISSIONS).map(([id,m]) => ({id,...m}))};
 }
@@ -1187,7 +1222,7 @@ function smartNight(room, bots) {
     const spyLead = spies[0];
     const scores = botSuspicion(room, spyLead);
     const allies = active.filter(p => p.faction === 'ally').map(p => p.id);
-    const targets = room.difficulty === 'easy' && room.day === 1 && !room.mission
+    const targets = room.day === 1 && (room.difficulty === 'easy' && !room.mission || !!CAMPAIGNS[room.mission])
       ? allies.filter(id => id !== room.ownerId) : allies;
     const targetId = pickByScore(targets.length ? targets : allies, scores, true);
     const lastExec = room.nightHistory?.at(-1)?.executor;
@@ -2315,7 +2350,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

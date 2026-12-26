@@ -122,7 +122,7 @@ function play(index) {
     } else if (v.phase === 'discussion') {
       if (alive) {
         if(!me.skillUsed && me.heroId==='zhou'){send('skill',{targets:ranked.slice(0,2)});continue;}
-        if (!me.skillUsed && me.heroId === 'lv' && (v.day > 1 || mission === 'duel')) send('skill',{targets:[target]});
+        if (!me.skillUsed && me.heroId === 'lv' && (v.day > 1 || mission === 'duel'||mission==='hulao')) send('skill',{targets:[target]});
         if (!me.skillUsed && me.heroId === 'cao') send('skill');
         // Freeze a copy before speaking. Start both ballots at exactly the same RNG position.
         const silent = structuredClone(room);
@@ -165,6 +165,12 @@ function play(index) {
   }
   if ((end.recap.nights[0].escort || end.recap.nights[0].target) === owner.id && !end.recap.nights[0].saved) level.earlyDeath++;
   if (end.training.passed) level.passed++;
+  if(end.training.campaign){
+    const stars=end.training.campaign.stars;
+    assert.equal(stars>0,end.training.passed);
+    stats.stars??=[0,0,0,0];stats.stars[stars]++;
+    assert.notEqual(end.recap.nights[0].target,owner.id);
+  }
   stats.nights += end.day;
   stats.archives += end.pastCouncils.length;
   for(const vote of end.voteHistory){

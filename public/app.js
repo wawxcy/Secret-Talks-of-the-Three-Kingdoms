@@ -868,7 +868,7 @@ function trainingPanel() {
   const active = challenges.find(c => c.id === mission);
   if (state.phase === 'lobby') {
     const cleared = new Set(careerRows().filter(r => r.passed && r.difficulty === difficulty).map(r => r.mission));
-    const cards = [{id:'',name:'自由练习',goal:'随机抽取身份和武将，按阵营胜负结算。'}, ...challenges];
+    const cards = [{id:'',name:'自由练习',goal:'随机抽取身份和武将，按阵营胜负结算。'}, ...challenges.filter(c=>!c.roster)];
     return `<section class="panel training"><div class="panel-head"><h2>单人演武</h2>
       <span class="tiny muted">近 200 局 · 本难度通关 ${cleared.size} / ${challenges.length}</span></div>
       <div class="levels">${levels.map(l => `<button data-action="level" data-id="${l.id}" aria-pressed="${difficulty === l.id}">${l.name}</button>`).join('')}</div>
@@ -876,6 +876,12 @@ function trainingPanel() {
       <div class="missions">${cards.map(c => `<button data-action="mission" data-id="${c.id}" aria-pressed="${mission === c.id}">
         ${c.hero ? `<i class="speech-avatar hero-${c.hero}"></i>` : '<i class="lot">令</i>'}
         <b>${c.name}</b><small>${cleared.has(c.id) ? '已通关' : c.hero ? getHero(c.hero).name : '随机'}</small></button>`).join('')}</div>
+      <h3 class="campaign-head">三国战役 <small>每关三颗星 · 主目标达成后计算加星</small></h3>
+      <div class="missions chapters">${challenges.filter(c=>c.roster).map(c=>{
+       const best=Math.max(0,...careerRows().filter(r=>r.mission===c.id&&r.difficulty===difficulty).map(r=>r.stars||0));
+       return '<button data-action="mission" data-id="'+c.id+'" aria-pressed="'+(mission===c.id)+'"><i class="speech-avatar hero-'+c.hero+'"></i><b>'+c.name+'</b><small>'+getHero(c.hero).name+'　'+'★'.repeat(best)+'☆'.repeat(3-best)+'</small></button>';
+      }).join('')}</div>
+      ${active?.story?'<div class="war-story"><p>'+active.story+'</p><small>加星 · '+active.bonus.join('　/　')+'</small></div>':''}
       <p class="goal">${esc(active?.goal || cards[0].goal)}</p>
       <button class="primary wide" data-action="ready">${active ? '开始挑战' : '我已准备'}</button></section>`;
   }
@@ -884,6 +890,7 @@ function trainingPanel() {
   if (!active && !tip) return '';
   const outcome = passed === null ? '' : passed ? ' · 挑战成功' : ' · 挑战未完成';
   return `<section class="notice training-goal"><b>${esc(active?.name || '自由练习')} · ${level.name}${outcome}</b>
+    ${active?.story?'<div class="war-story">'+(settings.campaign?'<b>'+'★'.repeat(settings.campaign.stars)+'☆'.repeat(3-settings.campaign.stars)+'</b> '+[active.goal,...active.bonus].map((t,i)=>(settings.campaign.conditions[i]?'✓ ':'○ ')+t).join(' · '):active.story+'　加星 · '+active.bonus.join(' / '))+'</div>':''}
     ${active ? `<div>${esc(active.goal)}</div>` : ''}${tip ? `<div>${tip}</div>` : ''}</section>`;
 }
 
@@ -1580,7 +1587,7 @@ function logCareer(prev, next) {
       badges:earnedMedals(next,player), hero: hero.name, faction: player.faction, won: next.winner === player.faction,
       date: new Date().toLocaleDateString('zh-CN'), title, hit,
       difficulty:next.training?.difficulty, mission:next.training?.mission, passed:next.training?.passed,
-      missionName:next.training?.challenges.find(c => c.id === next.training.mission)?.name});
+      stars:next.training?.campaign?.stars,missionName:next.training?.challenges.find(c => c.id === next.training.mission)?.name});
   }
   if(remaining.length>200) {
     const old=readArchive(), retired=remaining.slice(200);

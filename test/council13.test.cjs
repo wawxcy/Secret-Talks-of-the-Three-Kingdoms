@@ -70,3 +70,14 @@ test('盟约拒绝不绑定，陪练自动回应，原始票不被写入',()=>{
  assert.equal(view(3).council.pacts[0].status,'refused');assert.notEqual(view(1).council.pacts[1].status,'pending');
  assert.deepEqual(room.council.votes,{});assert.throws(()=>send(6,7));
 });
+for(const [mission,id] of Object.entries({hulao:'lv',guandu:'cao',chibi:'zhou',wuzhang:'zhuge'})){
+ test(mission+' 固定武将、隐藏敌人、重开与零星结算',()=>{
+ const r=g.createAutoRoom('单人',true,true),p=r.players[0],auth=g.authenticate(r,p.token);
+ const send=(type,d={})=>g.action(r,auth,{type,...d});
+ send('practiceSettings',{difficulty:'normal',mission});send('ready',{ready:true});
+ const roster=r.players.map(x=>x.heroId);assert.equal(p.heroId,id);assert.equal(p.faction,'ally');assert.equal(new Set(roster).size,8);
+ assert.equal(r.players.filter(x=>x.alive).length,mission==='wuzhang'?6:8);
+ assert(g.serialize(r,auth).players.every(x=>!x.alive||!x.faction));assert.equal(g.campaignScore(r),null);
+ r.phase='ended';r.winner='spy';assert.equal(g.campaignScore(r).stars,0);send('reset');send('ready',{ready:true});assert.deepEqual(r.players.map(x=>x.heroId),roster);
+ });
+}
