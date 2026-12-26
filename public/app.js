@@ -1992,7 +1992,7 @@ function afterAction(){
        const diff=prev===undefined?'':n===prev?'持平':n>prev?'↑'+(n-prev):'↓'+(prev-n);
        return name(id)+' '+n+' '+diff+' → '+end;
      });
-     return '<p>第 '+t.day+' 日'+(t.round==='revote'?'加投':'首投')+' · 选'+name(t.chosen)+'<br>'+items.join('　')+'</p>';
+     return '<p>第 '+t.day+' 日'+(t.round==='revote'?'加投':'首投')+' · 选'+name(t.chosen)+(t.theory?'<br>候选 '+t.theory.count+' 组 · 首要推测 '+t.theory.pair.map(name).join('、'):'')+'<br>'+items.join('　')+'</p>';
    });
    if(!entries.length){
      for(const v of state.voteHistory){
@@ -2865,7 +2865,7 @@ function setupRoom(){
   return '<label class="field">'+title+'<select name="'+key+'">'+values.map((x,i)=>'<option value="'+x+'" '+(x===o[key]?'selected':'')+'>'+labels[i]+'</option>').join('')+'</select></label>';
  }
  const flag=(k,title)=>'<label><input type="checkbox" name="'+k+'" '+(o[k]?'checked':'')+'> '+title+'</label>';
- d.innerHTML='<h2>本桌约定</h2><form>'+pick('talk','军议秒数',[30,60,90,120,180])+pick('vote','投票秒数',[20,35,60])+pick('level','陪练难度',['easy','normal','hard'],['入门','标准','困难'])+pick('effects','演出',['full','short','off'],['完整','精简','关闭'])+flag('watch','允许持令者只读观战')+flag('ordered','按存活席位平分军议时间')+(state.auto?flag('proxy','离线 60 秒后临时代管'):'')+'<p class="tiny">保存后真人需重新准备。</p><button class="primary">保存设置</button><button type="button">取消</button></form>';
+ d.innerHTML='<h2>本桌约定</h2><form>'+pick('talk','军议秒数',[30,60,90,120,180])+pick('vote','投票秒数',[20,35,60])+pick('level','陪练难度',['easy','normal','hard','genius'],['入门','标准','困难','天纵奇才'])+pick('effects','演出',['full','short','off'],['完整','精简','关闭'])+flag('watch','允许持令者只读观战')+flag('ordered','按存活席位平分军议时间')+(state.auto?flag('proxy','离线 60 秒后临时代管'):'')+'<p class="tiny">保存后真人需重新准备。</p><button class="primary">保存设置</button><button type="button">取消</button></form>';
  d.querySelector('[type=button]').onclick=()=>d.close();
  d.onclose=()=>d.remove();
  d.querySelector('form').onsubmit=async e=>{

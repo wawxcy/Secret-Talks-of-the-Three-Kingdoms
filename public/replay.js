@@ -255,6 +255,7 @@ function clearRound(room) {
 const LEVELS = {
   easy: {name:'初出茅庐', bluff:15, hint:'军议 60 秒，内应较少说谎。自由练习首夜免遭暗杀。'},
   normal: {name:'群雄逐鹿', bluff:60, hint:'军议 30 秒。武将结合技能、发言和票簿判断。'},
+  genius:{name:'天纵奇才',bluff:86,hint:'推演内应组合，复核历次投票并预判残局。'},
   hard: {name:'运筹帷幄', bluff:78, hint:'内应更善伪装，众将会抓住失信记录，集中投向高嫌疑席。'}
 };
 const CAMPAIGNS={
@@ -861,7 +862,7 @@ function observer(room){
 }
 function meetingSettings(room,x){
  ensure(room.phase==='lobby'&&!room.practice,'只能在多人准备阶段设置');
- ensure(x&&[30,60,90,120,180].includes(x.talk)&&[20,35,60].includes(x.vote)&&['easy','normal','hard'].includes(x.level)
+ ensure(x&&[30,60,90,120,180].includes(x.talk)&&[20,35,60].includes(x.vote)&&Object.hasOwn(LEVELS,x.level)
  &&['full','short','off'].includes(x.effects),'设置无效');
  room.options={talk:x.talk,vote:x.vote,watch:x.watch===true,proxy:x.proxy===true&&!!room.auto,ordered:x.ordered===true,effects:x.effects,level:x.level};
  room.watchKey=room.options.watch?room.watchKey||token():null;
@@ -1180,7 +1181,7 @@ function botSuspicion(room, bot) {
     const lost=deadById.get(record.executed);
     if(lost)add(record.balance.actor,lost.faction==='spy'?-17:10);
   }
-  if (room.difficulty === 'hard') {
+  if (['hard','genius'].includes(room.difficulty)) {
     for (const p of others) if (earlierConflict(room, p.id)) add(p.id, 24);
   }
   if (bot.faction === 'spy') {
@@ -1192,7 +1193,7 @@ function botSuspicion(room, bot) {
       }
       // 内应优先针对情报型与关键白天将
       if (['zhuge', 'sima', 'guan', 'cao'].includes(p.heroId)) add(p.id, scarceIntel(room.players.map(x=>x.heroId)) ? 21 : 18);
-      if (!p.simulated && room.difficulty === 'hard') add(p.id, 10);
+      if (!p.simulated && ['hard','genius'].includes(room.difficulty)) add(p.id, 10);
     }
     for (const d of room.declarations || []) {
       if (!scores.has(d.actor)) continue;
@@ -2028,6 +2029,49 @@ function personalityChoice(room, bot, base, statements) {
   return scores;
 }
 
+// The solver receives no live opponent alignments, submitted votes or other seats' notes.
+// Enumerate the two original spies, including exposed dead spies.
+function hypotheses(seats,self,notes,ballots,prior,genius=false){
+ const pool=seats.filter(p=>p.id!==self&&(p.alive||p.publicSide==='spy'));
+ const known=pool.filter(p=>!p.alive);
+ const rows=[];
+ for(let i=0;i<pool.length;i++)for(let j=i+1;j<pool.length;j++){
+  const pair=[pool[i].id,pool[j].id],spy=id=>pair.includes(id);
+  if(known.some(p=>!spy(p.id)))continue;
+  if(notes.some(n=>n.skill==='zhuge'?(spy(n.pair[0])===spy(n.pair[1]))!==n.same:
+    n.skill==='guo'?spy(n.target)!==n.spy:
+    n.skill==='sima'&&n.acted&&seats.find(p=>p.id===n.target)?.dayHero&&!spy(n.target)))continue;
+  let rating=pair.reduce((s,id)=>s+Math.min(55,Math.max(-55,prior.get(id)||0)),0);
+  for(const round of ballots){
+   const a=round.find(b=>b.voter===pair[0])?.finalTarget,b=round.find(b=>b.voter===pair[1])?.finalTarget;
+   if(a&&a===b)rating+=genius?18:11;
+   if(a===pair[1]||b===pair[0])rating-=genius?4:10;
+  }
+  rows.push({pair,rating});
+ }
+ return rows.sort((a,b)=>b.rating-a.rating);
+}
+function deductions(room,bot,prior,scores){
+ if(bot.faction!=='ally'||!['hard','genius'].includes(room.difficulty))return;
+ const genius=room.difficulty==='genius';
+ const seats=room.players.map(p=>({id:p.id,alive:p.alive,publicSide:p.alive?null:p.faction,dayHero:heroOf(room,p)?.timing!=='night'}));
+ const ballots=voteHistory(room).filter(v=>v.day<room.day).flatMap(v=>v.revote?[v.ballots,v.revote.ballots]:[v.ballots]);
+ const rows=hypotheses(seats,bot.id,room.botMemory?.[bot.id]||[],ballots,prior,genius);
+ if(!rows.length)return;
+ const t=disposition(bot.heroId,bot.faction);
+ const mass=rows.map(row=>Math.exp((row.rating-rows[0].rating)/(genius?23:32)));
+ const total=mass.reduce((a,b)=>a+b,0),alive=seats.filter(p=>p.alive);
+ const urgent=genius&&alive.length<=5;
+ for(const [id,n] of scores){
+  const hit=rows.reduce((s,row,i)=>s+(row.pair.includes(id)?mass[i]:0),0);
+  const risk=hit/total;
+  // Value a forced elimination above popularity. In a small endgame, project a wrong exile and the following night.
+  const loss=urgent&&rows.some(r=>r.pair.filter(x=>alive.some(p=>p.id===x)).length*2>=alive.length-2);
+  const delta=Math.round((risk-0.3)*(t.vigilance*2+(loss?42:genius?24:10)));
+  scores.set(id,hit===0?-510:hit===total?510:n+delta);
+ }
+ return {pair:rows[0].pair,count:rows.length};
+}
 function smartVote(room, bot, options) {
   const pledge = room.phase === 'voting' && room.declarations.find(d => d.day === room.day && d.actor === bot.id && d.kind === 'vote');
   const statements = (room.council.speeches || []).map(s=>({...s,own:s.actor===bot.id}));
@@ -2037,7 +2081,7 @@ function smartVote(room, bot, options) {
   }
   const prior=botSuspicion(room,bot);
   const base = personalityChoice(room, bot, prior, statements);
-  if (room.difficulty === 'hard') {
+  if (['hard','genius'].includes(room.difficulty)) {
     // A public attempt to lead a vote draws scrutiny, especially if a prior target flipped ally.
     for (const line of statements) {
       if (line.intent !== 'rally' || !base.has(line.actor)) continue;
@@ -2069,7 +2113,7 @@ function smartVote(room, bot, options) {
   }
   const plan=spyPlan(room,bot);
   if(plan && scores.has(plan.target)){
-    const weight=room.difficulty==='easy'?0.35:room.difficulty==='hard'?1:0.7;
+    const weight=room.difficulty==='easy'?0.35:room.difficulty==='genius'?1.15:room.difficulty==='hard'?1:0.7;
     if(plan.mode==='sacrifice' && room.phase==='voting')scores.set(plan.target,65*weight);
     if(plan.mode==='divide' || plan.mode==='duel')scores.set(plan.target,scores.get(plan.target)+13*weight);
     if(plan.mode==='wait' && living(room).length<=5)scores.set(plan.target,scores.get(plan.target)+12*weight);
@@ -2092,15 +2136,16 @@ function smartVote(room, bot, options) {
       if(m.skill==='sima'&&m.acted&&scores.has(m.target)&&heroOf(room,getPlayer(room,m.target)).timing!=='night')scores.set(m.target,500);
     }
   }
+  const theory=deductions(room,bot,prior,scores);
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
   const best = Math.max(...nonSelf.map(id => scores.get(id)));
-  const margin = room.difficulty === 'hard' ? 0 : bot.faction === 'spy' && room.difficulty === 'easy' ? 36 : 2+trait.risk;
+  const margin = ['hard','genius'].includes(room.difficulty) ? 0 : bot.faction === 'spy' && room.difficulty === 'easy' ? 36 : 2+trait.risk;
   const tied = nonSelf.filter(id => scores.get(id) >= best - margin);
   const chosen=tied[randomInt(tied.length)];
   // Private until recap. Store one compact assessment per voting seat and round.
   (room.council.review??=[]).push({day:room.day,actor:bot.id,round:room.phase,chosen,plan:plan?.mode,
-    focus:plan?.target,assess:[...prior].map(([id,n])=>[id,n,scores.get(id)])});
+    focus:plan?.target,theory,assess:[...prior].map(([id,n])=>[id,n,scores.get(id)])});
   return chosen;
 }
 function smartWindow(room) {

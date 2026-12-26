@@ -25,7 +25,7 @@ const fixture = {randomInt, randomBytes: () => ({toString: () => 'test-' + ++ser
 const engine = {exports:{}};
 load(engine, name => name === 'node:crypto' ? fixture : require(name), {now: () => now});
 const game = engine.exports;
-const levels = ['easy', 'normal', 'hard'];
+const levels = process.argv.includes('genius')?['genius']:['easy', 'normal', 'hard'];
 const app=readFileSync(require.resolve('../public/app.js'),'utf8');
 const replay=compileFunction(app.slice(app.indexOf('function branchResult('),app.indexOf('function branchPanel('))+'\nreturn branchResult;')();
 const playFork=process.argv[5]==='fork'?compileFunction(readFileSync(require.resolve('../public/replay.js'),'utf8')+'\nreturn replayBattle;')():null;
@@ -78,7 +78,7 @@ function play(index) {
   seed = Math.floor((index-1)/3) + 701;
   serial = 0;
   now = 1900000000000;
-  const difficulty = levels[(index-1) % 3];
+  const difficulty = levels[(index-1) % levels.length];
   const level = stats.levels[difficulty];
   const room = game.createAutoRoom('演武',true,true);
   const owner = room.players[0];
