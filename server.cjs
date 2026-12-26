@@ -9,6 +9,9 @@ const {version}=require('./package.json');
 const routes = {
   ...Object.fromEntries(['overture','day','night','vote','ally','spy'].map(key=>[`/audio/score/${key}.mp3`,[`audio/score/${key}.mp3`,'audio/mpeg']])),
   '/camp.webp': ['camp.webp','image/webp'],
+  '/faces0.webp':['faces0.webp','image/webp'],
+  '/faces1.webp':['faces1.webp','image/webp'],
+  '/faces2.webp':['faces2.webp','image/webp'],
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],

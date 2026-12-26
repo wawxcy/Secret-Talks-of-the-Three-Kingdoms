@@ -4,6 +4,9 @@ import {webEngine} from '../online/scripts/engine.mjs';
 const root = new URL('../', import.meta.url);
 const read = (name, encoding = 'utf8') => readFile(new URL(name, root), encoding);
 const heroAssets = [
+  ['/faces0.webp','public/faces0.webp','image/webp'],
+  ['/faces1.webp','public/faces1.webp','image/webp'],
+  ['/faces2.webp','public/faces2.webp','image/webp'],
   ['/camp.webp', 'public/camp.webp', 'image/webp'],
   ['/lubu.webp', 'public/lubu.webp', 'image/webp'],
   ['/heroes/zhao.webp', 'public/heroes/zhao.webp', 'image/webp'],

@@ -23,7 +23,10 @@ const allDemo = () => isHost() && state.players.length === 8 && state.players.ev
 const activeDuel = () => ['discussion','intrigue','voting','diaochan','balance','defense','revote','rescue'].includes(state?.phase) && state.council?.duel;
 const scene = $('#duel-scene');
 const skillScene = $('#skill-scene');
-const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+let lite=false;
+try{lite=window.localStorage?.getItem('miyi.light')==='1'}catch{}
+const motionQuery=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const reducedMotion={get matches(){return lite||motionQuery?.matches},addEventListener(...args){motionQuery?.addEventListener?.(...args)}};
 let sceneTimer, skillTimer, revealTimer, resumeOnly = false, lastSync = 0, serverOffset = 0;
 let revealTallyId = null, muted = false, guideOff = false, notesVisible = true, notesDealId = null;
 let notes = new Map();
@@ -322,7 +325,7 @@ function gallery(id='zhao'){
   const art=id==='lv'?'lubu':id;
   $('#gallery-main').innerHTML='<nav class="scroll-heroes">'+cards+'</nav><article class="hero-bio">'+
     '<div class="bio-art" style="background-image:linear-gradient(transparent 35%, #0a0c11ed),var(--'+art+'-art)"><span>'+h.title+'</span><h2>'+h.name+' · '+h.skill+'</h2></div>'+
-    '<p>'+h.text+'</p><p><b>军议性格　</b>'+persona[id][0]+'</p><div class="temper-grid">'+['信任','警惕','攻势','冒险','记仇','伪装'].map((n,i)=>'<span>'+n+' <b>'+persona[id][i+1]+'/5</b></span>').join('')+'</div><p><b>盟军　</b>'+h.tips[0]+'</p><p><b>内应　</b>'+h.tips[1]+'</p>'+
+    '<div class="face-study">'+expression(id,true)+'<span>质疑　·　沉思</span>'+expression(id,false)+'</div><p>'+h.text+'</p><p><b>军议性格　</b>'+persona[id][0]+'</p><div class="temper-grid">'+['信任','警惕','攻势','冒险','记仇','伪装'].map((n,i)=>'<span>'+n+' <b>'+persona[id][i+1]+'/5</b></span>').join('')+'</div><p><b>盟军　</b>'+h.tips[0]+'</p><p><b>内应　</b>'+h.tips[1]+'</p>'+
     '<p class="tiny muted">近期出场 '+records.length+' 局 · 胜 '+records.filter(r=>r.won).length+' 局 · 挑战通过 '+records.filter(r=>r.passed).length+' 次</p>'+
     '<button class="primary" data-action="gallery-preview" data-id="'+id+'">试看「'+h.skill+'」</button> <span class="tiny">含台词 · 随音量设置</span></article>';
   if(!$('#gallery').open)$('#gallery').showModal();
@@ -598,6 +601,10 @@ function receive(next) {
     clearTimeout(revealTimer);
     const rows = (next.lastVote?.revote || next.lastVote)?.ballots?.length || 6;
     revealTimer = setTimeout(() => { revealTallyId = null; renderGame(); }, rows * 150 + 700);
+  }
+  if(live && !reducedMotion.matches && prev?.dealId===next.dealId){
+    if(next.lastVote?.pacts?.some(p=>p.broken)&&!prev?.lastVote?.pacts)sfx.play('drum');
+    if(next.council?.pacts?.some(p=>p.status==='sealed'&&!prev?.council?.pacts?.some(q=>q.id===p.id&&q.status==='sealed')))sfx.play('wood');
   }
   const newest = next.council?.speeches?.at(-1);
   if (next.phase === 'discussion' && (newest?.replyTo || newest?.respondsTo || newest?.intent) &&
@@ -1034,6 +1041,21 @@ function floorView() {
   const line = list.find(s => s.id === pinnedSpeech) || list[index];
   return {actor:line?.actor, line};
 }
+const faceOrder=['cao','liu','zhuge','sima','guan','zhang','lv','diao','zhao','zhou','guo','sun'];
+function expression(id,angry){
+ const index=faceOrder.indexOf(id);
+ if(index<0||lite)return '<i class="speech-avatar hero-'+esc(id)+'"></i>';
+ return '<i class="face-cut" style="background-image:var(--faces'+Math.floor(index/4)+');background-position:'+((index%4)*100/3)+'% '+(angry?0:100)+'%"></i>';
+}
+function spotlight({actor,line}){
+ if(!actor||!line||lite)return '';
+ const origin=state.council.speeches.find(l=>l.id===(line.topic||line.respondsTo||line.replyTo));
+ const opponent=origin?.actor===actor?state.council.speeches.find(l=>l.id===line.respondsTo)?.actor:origin?.actor||line.target;
+ const pair=person(opponent)&&opponent!==actor&&(origin||line.citation||line.intent==='pact'||line.intent==='accuse');
+ const fierce=['joint','press','accuse','counter','doubt','expose','rally'].includes(line.position||line.citation?.mode||line.move||line.intent)||/质疑|可疑|敢|怀疑/.test(line.text);
+ const side=(id,hot)=>'<div>'+expression(person(id).heroId,hot)+'<b>'+esc(heroName(id))+'</b></div>';
+ return '<div class="face-off">'+side(actor,fierce)+'<div><small>'+(line.topic?'舌战 · 第 '+line.round+' 轮':line.citation?'帐前对质':pair?'两席交锋':'主将陈词')+'</small><p>'+esc((origin||line).text.slice(0,100))+'</p></div>'+(pair?side(opponent,!fierce):'')+'</div>';
+}
 function floorText({actor, line}) {
   const p = person(actor);
   const title = state.phase === 'defense' ? '平票自辩' : line?.askedBy ? '回应' + heroName(line.askedBy) + ' · ' + (moves[line.move]||'追问') : '帐前发言';
@@ -1065,13 +1087,13 @@ function councilTable() {
     </article>`;
   }).join('');
   return `<div class="war-table"><div class="map-disc" aria-hidden="true"><i></i></div>${seats}
-    <div class="floor" data-line="${view.line?.id || ''}">${floorText(view)}</div></div>`;
+    <div class="floor" data-line="${view.line?.id || ''}">${floorText(view)}</div></div><div id="portraits">${spotlight(view)}</div>`;
 }
 function councilTools() {
   if (!inCouncil()) return '';
   const chair = state.phase === 'discussion' && (isHost() || isOwner() && !state.practice);
   return `${chair ? `<label class="floor-pick">点将<select aria-label="指定发言人" data-field="floor" ${state.timerPausedAt ? 'disabled' : ''}>${optionList(alive().map(p=>p.id),state.council.floor,'自由军议')}</select></label>` : ''}
-    <button class="secondary small" data-action="switch-board">${gridMode ? '返回围桌' : '席位详情'}</button>`;
+    <button class="secondary small" data-action="lite">${lite?'恢复演出':'精简演出'}</button><button class="secondary small" data-action="switch-board">${gridMode ? '返回围桌' : '席位详情'}</button>`;
 }
 // Only the active quote and its portrait change on a timer. Do not rebuild action forms.
 function followFloor() {
@@ -1081,6 +1103,7 @@ function followFloor() {
   if (el.dataset.line === (view.line?.id || '')) return;
   el.dataset.line = view.line?.id || '';
   el.innerHTML = floorText(view);
+  const stage=$('#portraits');if(stage)stage.innerHTML=spotlight(view);
   for (const card of document.querySelectorAll('.ring-seat')) card.classList.toggle('speaking',card.dataset.seatId === view.actor);
 }
 function councilArchive(day) {
@@ -1837,6 +1860,8 @@ function votingResult() {
       <div class="ledger-tools">${isRevealing ? '<button type="button" class="replay-chip" data-action="skip-reveal">立即展开全部</button>' : ''}${!reviewing && publicDays.length > 1 ? `<div class="ledger-days" role="group" aria-label="查看日期">${days}</div>` : `<span class="tag">第 ${esc(vote.day)} 日</span>`}</div>
     </div>
     <div class="ledger-result-bar"><p class="ledger-result">${outcome()}</p>${replayLiu}${vote.executed ? '<span class="exile-seal">放逐</span>' : ''}</div>
+    ${vote.executed?'<div class="farewell">'+expression(person(vote.executed).heroId,false)+'<div><b>'+heroName(vote.executed)+' · '+(person(vote.executed).faction==='spy'?'内应':'盟军')+'</b><p>'+esc([...((state.pastCouncils||[]).find(h=>h.day===vote.day)?.lines|| (state.day===vote.day?state.council?.speeches||[]:[]))].reverse().find(s=>s.actor===vote.executed)?.text||'此席未留发言。')+'</p><small>当日最后发言</small></div></div>':''}
+    ${isRevealing?'<div class="tally-track">'+vote.ballots.map((b,i)=>'<span style="--n:'+i+'">'+(b.finalTarget?heroName(b.finalTarget)+' +'+b.weight:'弃票')+'</span>').join('')+'</div>':''}
     ${totals(vote, '首投')}
     ${(vote.pacts||[]).map(r=>'<p class="parchment '+(r.broken?'broken':'')+'">'+esc(r.fact)+'</p>').join('')}
     ${changed ? `<div class="ledger-adjustment"><span>${changed}</span>${replayDiao}</div>` : ''}
@@ -2025,7 +2050,7 @@ function renderGame() {
   const description = lobby ? `入席 ${players.length} / 8 · 已准备 ${players.filter(p => p.ready).length} / 8` : phase === 'reading' ? '私下查看身份与技能 · 读牌不限时' : `第 ${day} ${phase === 'night' ? '夜' : '日'} · ${alive().length} 人存活 · ${winner ? '一起复盘' : state.auto ? `你在 ${person(state.you.id).seat} 号席` : '由主持人推进'}`;
   const victors = winner ? players.filter(p=>p.faction===winner).map(p=>
     `<span class="victor"><i class="speech-avatar hero-${p.heroId}"></i>${esc(heroName(p.id))}</span>`).join('') : '';
-  const result = winner ? `<div class="winner ${winner === 'spy' ? 'spy-winner' : ''}"><span class="eyebrow">THE COUNCIL HAS ENDED</span><h2>${winner === 'ally' ? '盟军获胜' : '内应获胜'}</h2><div class="tiny">${winner === 'ally' ? '内应已经全部出局。' : '内应人数已达到或超过盟军。'}全部阵营已公开，可以一起复盘。</div><div class="victors">${victors}</div>${winningMoment()}</div>` : '';
+  const result = winner ? `<div class="winner ${winner === 'spy' ? 'spy-winner' : ''}"><span class="eyebrow">${winner==='ally'?'晨光破雾 · 营门重开':'暗旗易帜 · 大营失守'}</span><h2>${winner === 'ally' ? '盟军获胜' : '内应获胜'}</h2><div class="tiny">${winner === 'ally' ? '内应已经全部出局。' : '内应人数已达到或超过盟军。'}全部阵营已公开，可以一起复盘。</div><div class="victors">${victors}</div>${winningMoment()}</div>` : '';
   const noteToggle = !isHost() && !lobby && !winner && notes.size
     ? `<button type="button" class="secondary small" data-action="toggle-notes">${notesVisible ? '隐蔽我的笔记' : '显示我的笔记'}</button>` : '';
   const circle = inCouncil() && !gridMode;
@@ -2037,7 +2062,7 @@ function renderGame() {
   const mood = lobby ? 'lobby' : phase === 'ended' ? 'ended' : ['night','reading'].includes(phase) ? 'night' : ['voting','diaochan','balance','revote','rescue'].includes(phase) ? 'vote' : 'day';
   const moodBadge = mood === 'night' ? '<span class="mood-pill night">烛火营帐 · 夜</span>' : mood === 'day' ? '<span class="mood-pill day">八将议事 · 昼</span>' : mood === 'vote' ? '<span class="mood-pill vote">锁票决断</span>' : '';
   const focus = document.activeElement, focusId = focus?.dataset.field, selectedActor = focus?.id === 'actor-select';
-  root.innerHTML = `<div class="wrap" data-mood="${mood}">${header(true)}<div id="offline" class="notice danger-note" role="status" hidden>连接中断，正在找回原席位。<button class="small" data-action="retry">立即重连</button></div>
+  root.innerHTML = `<div class="wrap" data-lite="${lite}" data-mood="${mood}">${header(true)}<div id="offline" class="notice danger-note" role="status" hidden>连接中断，正在找回原席位。<button class="small" data-action="retry">立即重连</button></div>
     ${mood==='night'?'<div class="night-watch" aria-hidden="true"><i></i><b class="flame"></b><b class="fireflies"></b></div>':''}
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
     <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
@@ -2124,6 +2149,10 @@ document.addEventListener('click', async event => {
   if (!b || b.disabled) return;
   const type = b.dataset.action;
   score.unlock();
+  if(type==='lite'){
+    lite=!lite;try{window.localStorage?.setItem('miyi.light',lite?'1':'0')}catch{}
+    closeScenes();return renderGame();
+  }
   if(type==='propose'&&!busy){
     const f=currentForm();
     return act({type,kind:f.pactKind||'ally',target:f.pactTarget,peer:f.pactPeer},roomClient.step(state),'已公开提议');

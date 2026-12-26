@@ -960,3 +960,21 @@
 .temper-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px;color:#ddc398}.temper-grid span{padding:6px 2px;background:#171719;text-align:center;border:1px solid #b7986040}
 .debate-link{display:block;border-left:2px solid #b89a58;margin:5px 0;padding:3px 7px;color:#cfb887;background:#251f1866;overflow-wrap:anywhere}
 .pact-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:8px 0}.pact-form select{min-width:0;width:100%}.parchment{padding:9px 12px;margin:6px 0;border:1px solid #967442;background:linear-gradient(90deg,#dec599,#f3deb5,#d4b884);color:#372311;line-height:1.65}.parchment b{color:#783621}.parchment.broken{color:#84201e}.parchment .ask{color:#fff;background:#50281f}
+:root{--faces0:url('/faces0.webp');--faces1:url('/faces1.webp');--faces2:url('/faces2.webp')}
+.face-off,.face-study,.farewell{display:flex;gap:14px;align-items:center;justify-content:center;min-width:0;text-align:center;padding:12px;background:linear-gradient(100deg,#4e251a80,#121214 45%,#31261780);border-block:1px solid #8a663e;margin:10px 0;color:#e8ca8b}
+.face-off>div:nth-child(2),.farewell>div{min-width:0;flex:1}.face-off p,.farewell p{font:16px/1.65 var(--kai);margin:6px 0;color:#eee0c4;overflow-wrap:anywhere}
+.face-cut{display:block;width:clamp(70px,10vw,120px);aspect-ratio:1;background-size:400% 200%;border:1px solid #d0a360;box-shadow:0 3px 14px #0009,inset 0 0 12px #17100870;clip-path:polygon(0 0,90% 0,100% 10%,100% 100%,10% 100%,0 90%);margin:0 auto 6px}
+.face-off>div:nth-child(3) i{transform:scaleX(-1)}.face-study .face-cut{width:74px}.face-study{font-size:13px}
+.farewell .face-cut{filter:sepia(.4) grayscale(.7);width:72px}.winner:not(.spy-winner){background:radial-gradient(ellipse at 50% 0,#b29b5959,transparent 75%),#152321}.winner.spy-winner{background:radial-gradient(ellipse at 50% 0,#8623248c,transparent 75%),#231619}
+.parchment.sealed:after,.parchment.broken:after{content:'盟';display:inline-block;font:20px var(--serif);margin-left:12px;color:#921d15;padding:3px;border:3px double currentColor;transform:rotate(-9deg)}
+.parchment.broken:after{content:'毁';clip-path:polygon(0 0,42% 0,60% 40%,34% 65%,62% 100%,0 100%,0 0,100% 0,100% 100%,70% 100%,43% 65%,70% 40%,51% 0)}
+.tally-track{display:flex;flex-wrap:wrap;gap:4px}.tally-track span{background:#d3b27c;color:#321e16;padding:5px;border-radius:2px;font-size:13px}
+@media(prefers-reduced-motion:no-preference){
+ .war-table:has(.speaking) .ring-seat:not(.speaking,.duel-candidate) .seat-face{filter:brightness(.72)}
+ .face-off,.parchment.sealed{animation:verse .32s ease-out both}
+ .parchment.sealed:after,.parchment.broken:after{animation:stamp .35s ease-out both}
+ .tally-track span{animation:slip .25s ease-out calc(var(--n)*150ms) both}
+ .ledger.revealing .farewell,.ledger.revealing .parchment{animation:verse .3s ease-out calc(var(--rows)*150ms + 250ms) both}
+}
+.wrap[data-lite=true] *,.wrap[data-lite=true] *:before,.wrap[data-lite=true] *:after{animation:none!important;transition:none!important;backdrop-filter:none!important}
+@media(max-width:540px){.face-off,.face-study,.farewell{padding:7px 3px;gap:5px}.face-off .face-cut,.face-study .face-cut{width:55px}.face-off p,.farewell p{font-size:13px}.face-off b{font-size:12px}}

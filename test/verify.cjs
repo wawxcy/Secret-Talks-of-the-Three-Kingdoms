@@ -24,6 +24,9 @@ if (!process.getBuiltinModule?.('node:sqlite')) throw new Error('完整自测需
 if (require('../package.json').version !== require('../online/package.json').version) throw new Error('本机和远程版的版本号不一致。');
 for (const file of [
   'public/camp.webp',
+  'public/faces0.webp',
+  'public/faces1.webp',
+  'public/faces2.webp',
   ...['overture','day','night','vote','ally','spy'].map(key=>'public/audio/score/'+key+'.mp3'),
   'game.cjs', 'public/app.js', 'public/client.js', 'public/styles.css', 'public/index.html', 'public/lubu.webp',
   'public/heroes/zhao.webp','public/audio/voices/zhao.mp3',

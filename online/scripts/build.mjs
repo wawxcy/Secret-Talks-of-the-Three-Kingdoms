@@ -17,6 +17,9 @@ for (const [route, file, mime] of [
 for (const [route, file, mime] of [
   ['/lubu.webp', 'lubu.webp', 'image/webp'],
   ['/camp.webp', 'camp.webp', 'image/webp'],
+  ['/faces0.webp','faces0.webp','image/webp'],
+  ['/faces1.webp','faces1.webp','image/webp'],
+  ['/faces2.webp','faces2.webp','image/webp'],
   ...['overture','day','night','vote','ally','spy'].map(key=>[`/audio/score/${key}.mp3`,`audio/score/${key}.mp3`,'audio/mpeg']),
   ['/heroes/zhao.webp', 'heroes/zhao.webp', 'image/webp'],
   ['/audio/voices/zhao.mp3', 'audio/voices/zhao.mp3', 'audio/mpeg'],
