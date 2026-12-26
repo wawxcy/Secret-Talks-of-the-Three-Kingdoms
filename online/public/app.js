@@ -1263,7 +1263,7 @@ function forum(s,list){
   if(state.phase!=='discussion'||!person(state.you?.id)?.alive||s.actor===state.you.id||!person(s.actor)?.alive||myTurns().length>=3)return '';
   const prior=list.filter(l=>l.topic===s.id&&l.intent==='debate');
   if(prior.length>=3)return '<small>三轮已毕</small>';
-  return '<div class="moves"><small>舌战 · '+(prior.length+1)+'</small>'+Object.entries({back:'声援',press:'逼问票向',audit:'请人核票'}).filter(([k])=>!prior.some(l=>l.actor===state.you.id&&l.position===k)).map(([k,label])=>'<button class="ask" data-action="debate" data-id="'+esc(s.id)+'" data-move="'+k+'">'+label+'</button>').join('')+'</div>';
+  return '<div class="moves"><small>舌战 · '+(prior.length+1)+'</small>'+Object.entries({back:'声援',press:'逼问票向',audit:'请人核票',proof:'要求举证',bond:'请求担保',withdraw:'撤回支持',silent:'暂不表态'}).filter(([k])=>!prior.some(l=>l.actor===state.you.id&&l.position===k)).map(([k,label])=>'<button class="ask" data-action="debate" data-id="'+esc(s.id)+'" data-move="'+k+'">'+label+'</button>').join('')+'</div>';
 }
 function speechesPanel() {
   const list = state.council?.speeches;
@@ -2759,6 +2759,7 @@ function pointSeat(id){
  const add=(k,label)=>options.push('<button class="secondary" data-pick="'+k+'">'+label+'</button>');
  for(const [k,label] of Object.entries({voteTarget:'选为投票目标',target1:'技能 · 第一目标',target2:'技能 · 第二目标',attackTarget:'夜袭目标',orderTarget:'军令状点名'}))if(legal(k))add(k,label);
  if(!me&&state.phase==='discussion'){
+   if(state.council.questions?.[id]?.length&&seat.alive&&myTurns().length<3)add('interrogate','当面质询');
    if(field('intent')){add('accuse','质疑');add('protect','声援')}
    if(field('pactKind')){add('vouch','担保');add('ally','邀约结盟')}
  }
@@ -2767,6 +2768,7 @@ function pointSeat(id){
  menu.onclick=e=>{
   const k=e.target.closest('[data-pick]')?.dataset.pick;if(!k)return;menu.close();
   if(k==='close')return;
+  if(k==='interrogate')return askGeneral(id);
   if(k==='mark')return $('[data-action="cycle-note"][data-id="'+id+'"]')?.click()||undefined;
   const f=currentForm();let dest='#action-panel';
   if(['accuse','protect'].includes(k)){f.intent=k;f.speakTarget=id;dest='.statement'}
@@ -2891,4 +2893,18 @@ function formationPanel(ids){
  return '<div class="formation"><b>阵容评估 · '+(complete?'★'.repeat(stars)+'☆'.repeat(5-stars):'已选 '+ids.length+' / 8')+'</b>'+
  ['情报获取','生存保护','投票干预','身份博弈'].map((k,i)=>'<label>'+k+'<progress value="'+values[i]+'" max="10"></progress>'+values[i]+'</label>').join('')+
  '<small>'+(complete?advice:'选满八人显示建议。')+' 星级衡量技能搭配。'+(rate?' V0.14.7 同阵容 5 万局盟军胜率 '+rate+'。':'')+'</small></div>';
+}
+
+function askGeneral(id){
+ const menu=document.createElement('dialog');menu.id='point-menu';
+ $('#point-menu')?.remove();
+ const questions=state.council.questions[id],step=roomClient.step(state);
+ menu.innerHTML='<div class="panel-head"><h2>质询 · '+esc(heroName(id))+'</h2><button class="small">返回</button></div><p>选择一题当众发问。计入今日发言次数。</p>'+
+ questions.map(q=>'<button class="secondary wide inquiry" data-query="'+q.key+'">'+(q.key==='switch'?'前后异议 · ':'')+esc(q.text)+'</button>').join('');
+ menu.onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const key=b.dataset.query;menu.close();
+  if(key&&await act({type:'interrogate',target:id,key},step,'已当众质询'))jumpPanel('.speeches');
+ };
+ document.body.append(menu);menu.showModal();
 }

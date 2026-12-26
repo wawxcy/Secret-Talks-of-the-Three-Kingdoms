@@ -1747,8 +1747,60 @@ function auditPacts(room,vote){
  }
  return results;
 }
+function publicPosition(s){
+ if(['accuse','expose','rally'].includes(s.intent))return 1;
+ if(s.intent==='protect')return -1;
+ if(s.intent==='pact')return /联合指控|策反试探/.test(s.text)?1:-1;
+ if(s.intent==='debate')return s.position==='back'?-1:s.position==='press'?1:0;
+ if(s.intent||s.topic)return 0;
+ if(/我愿意?先保|此轮我不会投/.test(s.text))return -1;
+ if(/把票压在|我同意首投|二选一我倾向投/.test(s.text))return 1;
+ return 0;
+}
+function questionsFor(room,id){
+ const prev=voteHistory(room).filter(v=>v.day<room.day).at(-1);
+ const vote=(prev?.revote||prev)?.ballots.find(b=>b.voter===id);
+ const past=(room.councilHistory||[]).flatMap(d=>d.lines).filter(s=>s.actor===id&&s.target&&publicPosition(s));
+ const now=room.council.speeches.filter(s=>s.actor===id&&s.target&&publicPosition(s));
+ const items=[];
+ for(const a of past.slice().reverse()){
+  const b=now.find(s=>s.target===a.target&&publicPosition(s)===-publicPosition(a));
+  if(b){items.push({key:'switch',target:a.target,text:'第'+a.day+'日你说「'+a.text+'」今日却说「'+b.text+'」为何改变立场？'});break}
+ }
+ if(vote)items.push({key:'vote',target:vote.finalTarget,text:'第'+prev.day+'日你为何'+(vote.finalTarget?'投了'+heroTitle(room,vote.finalTarget):'弃票')+'？'});
+ const support=now.concat(past).find(s=>publicPosition(s)<0);
+ if(support)items.push({key:'support',target:support.target,text:'你说「'+support.text+'」现在仍愿替'+heroTitle(room,support.target)+'担保吗？'});
+ items.push({key:'night',text:'昨夜有何行动，可愿当众说明？'},{key:'pledge',text:'今天愿意立军令状表明票向吗？'});
+ return items;
+}
+function interrogate(room,p,{target,key}){
+ ensure(room.phase==='discussion'&&p.alive&&!p.simulated,'仅在军议时质询');
+ const called=getPlayer(room,target),lines=room.council.speeches;
+ ensure(called.alive&&called!==p,'请选择其他存活者');
+ const q=questionsFor(room,target).find(x=>x.key===key);
+ ensure(q&&turnsUsed(lines,p.id)<3&&!lines.some(s=>s.actor===p.id&&s.intent==='interrogate'&&s.target===target&&s.position===key),'问题已失效、重复或发言次数已用完');
+ const root={id:uid(),day:room.day,kind:'discussion',actor:p.id,intent:'interrogate',target,position:key,stance:0,text:heroTitle(room,target)+'，'+q.text};
+ lines.push(root);
+ if(!called.simulated||!room.smartBots)return;
+ const scores=botSuspicion(room,called),risk=scores.get(q.target)||0;
+ const name=q.target?heroTitle(room,q.target):'此席',pledge=room.declarations.find(d=>d.actor===target);
+ const voted=q.target&&getPlayer(room,q.target);
+ const text={
+  vote:!voted?'我当时没有把握，弃票也要担责。':!voted.alive&&voted.faction==='ally'?'我错投了'+name+'，这笔账我认。':risk>5?'我仍怀疑'+name+'，请查他与谁同投。':'那一票只代表当时的判断，今天我要重新核对。',
+  switch:risk>5?'我今天对'+name+'仍有疑心，愿听他说明。':'我重新看了票簿，不能沿用昨天的判断。请看我今天投谁。',
+  support:risk>10?'我收回对'+name+'的支持，今天请他自辩。':'我仍愿意听'+name+'把话说完，但担保要等我亲自落印。',
+  night:called.faction==='spy'&&disposition(called.heroId,called.faction).deceit>=4?'昨夜我一直按兵未动。你有相反的证据吗？':room.botMemory?.[target]?.some(n=>n.day===room.day)?'我手上有昨夜的线索。先让其他人表态，我再决定是否公开。':'我不打算交代夜里的细节，先拿公开证据说话。',
+  pledge:pledge?'我在第'+pledge.day+'日已立状，请核对原文。':disposition(called.heroId,called.faction).risk>=3?'我愿意表态，但请以稍后实际军令为准。':'现在押票太早，我先保留意见。'
+ }[key];
+ lines.push({id:uid(),day:room.day,kind:'discussion',actor:target,target:p.id,respondsTo:root.id,stance:0,text:TEMPER[called.heroId].reply+text});
+ const third=living(room).find(x=>x.simulated&&x!==called&&x!==p);
+ if(!third)return;
+ const suspicion=botSuspicion(room,third).get(target)||0;
+ if(Math.abs(suspicion)<5)return;
+ lines.push({id:uid(),day:room.day,kind:'discussion',actor:third.id,target,respondsTo:root.id,stance:Math.sign(suspicion),text:suspicion>0?'这番解释还不够。请把证据摆上来。':'我赞同先查明票簿，不能只凭一句话定罪。'});
+}
 function debate(room,player,{id,move}){
- const prompts={back:['我支持这番话，请诸位再看原文。',-1],press:['我质疑这番话。敢拿你的票向作证吗？',1],audit:['请旁人对照票簿，这番话能否成立？',0]};
+ const prompts={back:['我支持这番话，请诸位再看原文。',-1],press:['我质疑这番话。敢拿你的票向作证吗？',1],audit:['请旁人对照票簿，这番话能否成立？',0],proof:['请拿出对应的公开证据。',0],bond:['你可愿为这番话担保？',0],withdraw:['我撤回对这番话的支持。',1],silent:['此事我暂不表态。',0]};
  ensure(room.phase==='discussion' && player.alive && !player.simulated,'仅存活玩家可参与军议');
  const lines=room.council.speeches,root=lines.find(l=>l.id===id && !l.topic && l.day===room.day);
  ensure(root && root.actor!==player.id && getPlayer(room,root.actor).alive,'请选择另一名存活者的发言');
@@ -1759,7 +1811,7 @@ function debate(room,player,{id,move}){
  const round=prior.length+1,[text,stance]=prompts[move];
  const turn={id:uid(),kind:'discussion',intent:'debate',position:move,day:room.day,actor:player.id,target:root.actor,topic:id,round,stance,text:heroTitle(room,root.actor)+'，'+text};
  lines.push(turn);
- if(!room.smartBots)return;
+ if(move==='silent'||!room.smartBots)return;
  const bots=living(room).filter(p=>p.simulated);
  const defendant=bots.find(p=>p.id===root.actor);
  const third=bots.filter(p=>p!==defendant).sort((a,b)=>Number(lines.some(l=>l.topic===id&&l.actor===a.id))-Number(lines.some(l=>l.topic===id&&l.actor===b.id))||TRAITS[b.heroId][3]-TRAITS[a.heroId][3]);
@@ -2318,7 +2370,7 @@ function validateStep(room, expected) {
 }
 function action(room, auth, data) {
   ensure(!auth.spectator,'观战席只读',403);
-  if(room.options?.ordered&&room.phase==='discussion'&&['chat','speak','confront','debate','question','propose'].includes(data.type)&&auth.player?.alive)
+  if(room.options?.ordered&&room.phase==='discussion'&&['chat','speak','confront','debate','question','propose','interrogate'].includes(data.type)&&auth.player?.alive)
     ensure(floorSeat(room)===auth.player.id,'还没轮到本席发言');
   if (room.auto) ensure(!auth.host && auth.player && !auth.player.simulated, '自动主持房间只能使用自己的玩家席位', 403);
   performAction(room, auth, data);
@@ -2391,6 +2443,7 @@ function performAction(room, auth, data) {
       requireOwner();
       fillBots(room);
       break;
+    case 'interrogate':return interrogate(room,seat(),data);
     case 'question': return questionBot(room, seat(), data.speechId, data.move);
     case 'suspect': return submitSuspicion(room,seat(),data.target);
     case 'chat':ensure(!auth.host&&!data.actAs,'请本人发言');return chatSend(room,seat(),data);
@@ -2592,6 +2645,7 @@ function serialize(room, auth) {
       doubleVoter: council.doubleVoter, doubleId: council.doubleId ?? null,
       duel: council.duel, duelId: council.duelId ?? null,
       diaochanId: council.diaochanId ?? null, rescueId: council.rescueId ?? null, tallyId: council.tallyId ?? null,
+      questions:room.phase==='discussion'&&me?.alive?Object.fromEntries(living(room).filter(p=>p!==me).map(p=>[p.id,questionsFor(room,p.id)])):undefined,
       pacts:council.pacts||[],
       speeches: (council.speeches || []).map(publicSpeech),
       floor: room.phase === 'discussion' ? floorSeat(room)??council.floor ?? null : null,
@@ -2605,7 +2659,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner
