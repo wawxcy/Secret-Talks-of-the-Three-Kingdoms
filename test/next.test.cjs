@@ -10,3 +10,17 @@ for(const [i,m] of ['lettertrap','edict','hulao','gaoping','chain','guandu','chi
  for(const x of p.slice(1))x.faction='spy';
  assert.equal(see().training.progress,v.progress);
 });
+
+for(const h of g.ALL_HEROES)test(h.name+' 本局性情有界，身份不改变节奏',()=>{
+ const sample=(tempo,faction='ally')=>g.nature({heroId:h.id,tempo,faction});
+ assert.ok(sample(-1).eagerness<sample(1).eagerness);
+ for(const t of [-1,0,1]){
+  const a=sample(t);assert.equal(a.deceit,0);assert.equal(a.pace,sample(t,'spy').pace);
+  for(const key of ['trust','risk','attack','vigilance'])assert.ok(a[key]>=1&&a[key]<=5);
+ }
+});
+test('性情终局披露且重连不变',()=>{
+ const {r,see}=table();assert.ok(see().players.every(p=>!p.pace));
+ for(const p of r.players)assert.deepEqual(g.nature(p),g.nature(JSON.parse(JSON.stringify(p))));
+ r.phase='ended';r.winner='ally';assert.equal(see().players.filter(p=>p.pace).length,7);
+});

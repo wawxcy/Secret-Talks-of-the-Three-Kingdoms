@@ -420,6 +420,16 @@ function disposition(id,faction){
  const spy=faction==='spy';
  return {style,trust:spy?Math.max(1,trust-1):trust,vigilance,attack,risk,grudge,deceit:spy?deceit:0};
 }
+// The tempo is drawn once per deal, independently of faction. Keep it through reconnects.
+function nature(p,day=1){
+ const base=disposition(p.heroId,p.faction),m=p.tempo||0;
+ const clamp=n=>Math.max(1,Math.min(5,n));
+ const late=p.heroId==='sima'?(day===1?-1:2):0;
+ return {...base,attack:clamp(base.attack+m+late),risk:clamp(base.risk+m),
+   trust:clamp(base.trust-m),vigilance:clamp(base.vigilance-m),
+   deceit:base.deceit?clamp(base.deceit+m):0,
+   pace:['沉着','持中','果决'][m+1],eagerness:6*m+2*(base.risk-3)+late*3};
+}
 function intelWeight(room,bot,add) {
   const hasSeer=room.players.some(p=>p.heroId==='zhuge');
   const seen=new Set();
@@ -487,6 +497,7 @@ function deal(room,heroes){
   room.players.forEach((player, index) => {
     player.heroId = heroes[index];
     player.faction = factions[index];
+    player.tempo=randomInt(3)-1;
     if (room.auto) player.readCard = player.simulated;
   });
   room.gameNo++;
@@ -1461,19 +1472,20 @@ function smartNight(room, bots) {
     if (hero.timing === 'night' && !bot.skillUsed) {
       const scores = botSuspicion(room, bot);
       const others = active.filter(p => p.id !== bot.id).map(p => p.id);
-      if (hero.id === 'zhuge' && others.length >= 2 && (room.day > 1 || randomInt(100) < 80)) {
+      const urge=nature(bot,room.day).eagerness;
+      if (hero.id === 'zhuge' && others.length >= 2 && (room.day > 1 || randomInt(100) < 80+urge)) {
         const pool = [...others].sort((a, b) => Math.abs(scores.get(a) ?? 0) - Math.abs(scores.get(b) ?? 0));
         const pickPool = pool.slice(0, Math.min(4, pool.length));
         const first = pickPool[randomInt(pickPool.length)];
         const rest = pickPool.filter(id => id !== first);
         targets = [first, rest[randomInt(rest.length)]];
         useSkill = true;
-      } else if (hero.id === 'sima' && others.length >= 1 && (room.day > 1 || scarce || randomInt(100) < 75)) {
+      } else if (hero.id === 'sima' && others.length >= 1 && (room.day > 1 || scarce || randomInt(100) < 75+urge)) {
         const dayHeroes = others.filter(id => heroOf(room, getPlayer(room, id))?.timing !== 'night');
         const pool = dayHeroes.length ? dayHeroes : others;
         targets = [pickByScore(pool, scores, true)];
         useSkill = true;
-      } else if (hero.id === 'guan' && (scarce || room.day > 1 || randomInt(100) < 60)) {
+      } else if (hero.id === 'guan' && (scarce || room.day > 1 || randomInt(100) < 60+urge)) {
         const candidates = active.map(p => p.id);
         const danger = new Map(active.map(p => {
           const valuable = ['zhuge','sima','cao','guan'].includes(p.heroId);
@@ -1595,7 +1607,7 @@ function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, mov
 }
 function claimFor(room, bot, note) {
   const name = id => heroTitle(room, id);
-  const threshold=Math.max(0,LEVELS[room.difficulty || 'normal'].bluff+(disposition(bot.heroId,bot.faction).deceit-3)*5);
+  const threshold=Math.max(0,LEVELS[room.difficulty || 'normal'].bluff+(nature(bot,room.day).deceit-3)*5);
   const invert = bot.faction==='spy' && randomInt(100)<(spyPlan(room,bot)?.mode==='bluff' ? Math.min(90,threshold+5) : threshold);
   const id = note.target;
   if(note.skill==='guo' && getPlayer(room,id).alive) {
@@ -1649,7 +1661,8 @@ function smartSpeeches(room) {
     n => `我先把票压在${n}身上。谁有线索能替他作证？`,
     n => `我对${n}还有疑心。先听他的解释，再决定改不改票。`
   ]);
-  const responders = shuffle(bots);
+  const priorityOf=b=>nature(b,room.day).attack+(b.heroId==='sima'&&room.day>1?2:0);
+  const responders = shuffle(bots).sort((a,b)=>priorityOf(b)-priorityOf(a));
   while (speeches.length < 3) {
     const challenged = speeches.find(s => s.stance > 0 && bots.some(b => b.id === s.target && !said(b)));
     const bot = responders.find(b => !said(b) && b.id === challenged?.target) || responders.find(b => !said(b));
@@ -1817,7 +1830,7 @@ function initiative(room,bots){
  const previous=room.councilHistory?.at(-1)?.lines||[];
  const available=shuffle(bots.filter(b=>!c.speeches.some(s=>s.actor===b.id)&&!previous.some(s=>s.actor===b.id&&s.intent==='pact')));
  for(const b of available){
-  const t=disposition(b.heroId,b.faction);
+  const t=nature(b,room.day);
   if(randomInt(100)>(prior?15:5)+t.attack*3+t.trust*2)continue;
   const scores=botSuspicion(room,b);
   const ids=[...scores.keys()].filter(id=>!c.duel||c.duel.includes(id));
@@ -1855,7 +1868,7 @@ function propose(room,player,{kind,peer,target},internal=false){
  c.speeches.push({id:pact.id,day:room.day,actor:player.id,target,kind:'discussion',intent:'pact',stance:positive?1:-1,
    text:TREATIES[kind]+' · '+(single?'我为'+name+'担保，首投不投他。':heroTitle(room,peer)+'，'+({ally:'你我共保',joint:'请同我首投',turn:'请改变立场，随我改投'}[kind])+name+'，意下如何？')});
  if(!partner?.simulated)return;
- const scores=botSuspicion(room,partner),risk=disposition(partner.heroId,partner.faction);
+ const scores=botSuspicion(room,partner),risk=nature(partner,room.day);
  const worth=(positive?1:-1)*(scores.get(target)||0)-(scores.get(player.id)||0)*0.45;
  const bluff=partner.faction==='spy' && randomInt(100)<risk.deceit*12;
  answerPact(room,pact,partner,bluff||worth>=(kind==='turn'?12:6)-risk.trust*3);
@@ -1917,8 +1930,8 @@ function interrogate(room,p,{target,key}){
   vote:!voted?'我当时没有把握，弃票也要担责。':!voted.alive&&voted.faction==='ally'?'我错投了'+name+'，这笔账我认。':risk>5?'我仍怀疑'+name+'，请查他与谁同投。':'那一票只代表当时的判断，今天我要重新核对。',
   switch:risk>5?'我今天对'+name+'仍有疑心，愿听他说明。':'我重新看了票簿，不能沿用昨天的判断。请看我今天投谁。',
   support:risk>10?'我收回对'+name+'的支持，今天请他自辩。':'我仍愿意听'+name+'把话说完，但担保要等我亲自落印。',
-  night:called.faction==='spy'&&disposition(called.heroId,called.faction).deceit>=4?'昨夜我一直按兵未动。你有相反的证据吗？':room.botMemory?.[target]?.some(n=>n.day===room.day)?'我手上有昨夜的线索。先让其他人表态，我再决定是否公开。':'我不打算交代夜里的细节，先拿公开证据说话。',
-  pledge:pledge?'我在第'+pledge.day+'日已立状，请核对原文。':disposition(called.heroId,called.faction).risk>=3?'我愿意表态，但请以稍后实际军令为准。':'现在押票太早，我先保留意见。'
+  night:called.faction==='spy'&&nature(called,room.day).deceit>=4?'昨夜我一直按兵未动。你有相反的证据吗？':room.botMemory?.[target]?.some(n=>n.day===room.day)?'我手上有昨夜的线索。先让其他人表态，我再决定是否公开。':'我不打算交代夜里的细节，先拿公开证据说话。',
+  pledge:pledge?'我在第'+pledge.day+'日已立状，请核对原文。':nature(called,room.day).risk>=3?'我愿意表态，但请以稍后实际军令为准。':'现在押票太早，我先保留意见。'
  }[key];
  lines.push({id:uid(),day:room.day,kind:'discussion',actor:target,target:p.id,respondsTo:root.id,stance:0,text:TEMPER[called.heroId].reply+text});
  const third=living(room).find(x=>x.simulated&&x!==called&&x!==p);
@@ -2232,7 +2245,7 @@ function deductions(room,bot,prior,scores){
  const ballots=voteHistory(room).filter(v=>v.day<room.day).flatMap(v=>v.revote?[v.ballots,v.revote.ballots]:[v.ballots]);
  const rows=hypotheses(seats,bot.id,room.botMemory?.[bot.id]||[],ballots,prior,genius);
  if(!rows.length)return;
- const t=disposition(bot.heroId,bot.faction);
+ const t=nature(bot,room.day);
  const mass=rows.map(row=>Math.exp((row.rating-rows[0].rating)/(genius?23:32)));
  const total=mass.reduce((a,b)=>a+b,0),alive=seats.filter(p=>p.alive);
  const urgent=genius&&alive.length<=5;
@@ -2273,7 +2286,7 @@ function smartVote(room, bot, options) {
     if (base.has(room.ownerId)) base.set(room.ownerId, base.get(room.ownerId) - (room.difficulty === 'easy' ? 7 : 3));
   }
   const scores = personalScores(bot.heroId,base,statements,pledge?.target);
-  const trait=disposition(bot.heroId,bot.faction);
+  const trait=nature(bot,room.day);
   // Count each public voice once. Never override a known side or a decisive private report.
   const heard=new Set();
   for(const s of statements){
@@ -2745,6 +2758,7 @@ function serialize(room, auth) {
     heroId: player.heroId, alive: player.alive,
     ...(player.proxy?{proxy:true}:{}),...(room.options&&player.seenAt&&Date.now()-player.seenAt>20000?{offline:true}:{}),
     ...(player.retired ? {retired:true} : {}),
+    ...(ended&&player.simulated?{pace:nature(player,room.day).pace}:{}),
     faction: !player.alive || ended || auth.host ? player.faction : null,
     skillUsed: ended || auth.host || player.id === me?.id || heroOf(room, player)?.timing !== 'night' ? player.skillUsed : null,
     ready: lobby ? readyAtTable(player) : !!night?.ready[player.id], readCard: !!player.readCard,
@@ -2778,7 +2792,7 @@ function serialize(room, auth) {
     gameNo: room.gameNo, dealId: room.dealId ?? null, phase: room.phase, phaseName:room.phase==='revote' && room.lastVote?.balance ? '制衡加投' : PHASES[room.phase], day: room.day, stepId: currentStep(room),
     phaseStartedAt: room.phaseStartedAt, timerPausedAt: room.timerPausedAt, timerPausedMs: room.timerPausedMs || 0,
     duration: durationOf(room),
-    players, heroes: heroesOf(room).map(h=>({...h,style:TEMPER[h.id].style})), logs: room.logs.slice(-120), lastVote: votes.at(-1)||null,
+    players, heroes: heroesOf(room).map(h=>({...h,style:TRAITS[h.id][0]})), logs: room.logs.slice(-120), lastVote: votes.at(-1)||null,
     events:room.events||{mode:'classic',keys:[]},weather:room.weather,omens:room.omens||[],turnLimit:turnLimit(room),treatyLimit:treatyLimit(room),
     eventList:lobby||room.weather||ended?WEATHER:undefined,
     voteHistory: votes, winner: room.winner, declarations: room.declarations || [],

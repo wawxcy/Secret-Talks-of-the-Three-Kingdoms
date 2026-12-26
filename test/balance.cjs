@@ -258,6 +258,11 @@ function play(index) {
   for (const p of end.players) {
     assert.equal(typeof p.skillUsed, 'boolean');
     const h = stats.heroes[p.heroId];
+    if(process.argv.includes('tempo')&&p.simulated){
+      assert.ok(['沉着','持中','果决'].includes(p.pace));
+      const row=(h.tempo??={})[p.pace]??={games:0,speak:0,skill:0};
+      row.games++;row.speak+=room.councilHistory.filter(c=>c.lines.some(s=>s.actor===p.id)).length;row.skill+=+p.skillUsed;
+    }
     h[p.faction]++;
     if (end.winner === p.faction) h[p.faction + 'Wins']++;
     if (p.skillUsed) h.uses++;
