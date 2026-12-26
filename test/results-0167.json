@@ -1,0 +1,192 @@
+{
+  "version": "0.16.7",
+  "bots": [
+    {
+      "mode": "classic",
+      "games": 500000,
+      "ally": 292236,
+      "days": 1197586,
+      "kits": 250000,
+      "weather": 250000,
+      "rosters": 1,
+      "allyPct": 58.45
+    },
+    {
+      "mode": "random",
+      "games": 500000,
+      "ally": 301699,
+      "days": 1198389,
+      "kits": 250000,
+      "weather": 250000,
+      "rosters": 301,
+      "allyPct": 60.34
+    },
+    {
+      "mode": "draft",
+      "games": 500000,
+      "ally": 300667,
+      "days": 1206338,
+      "kits": 250000,
+      "weather": 250000,
+      "rosters": 495,
+      "allyPct": 60.13
+    },
+    {
+      "mode": "all",
+      "games": 500000,
+      "ally": 301059,
+      "days": 1206447,
+      "kits": 250000,
+      "weather": 250000,
+      "rosters": 495,
+      "allyPct": 60.21
+    }
+  ],
+  "scripted": [
+    {
+      "mode": "classic",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 5980,
+          "games": 12500,
+          "pct": 47.84
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 5847,
+          "games": 12500,
+          "pct": 46.78
+        }
+      ]
+    },
+    {
+      "mode": "random",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 6038,
+          "games": 12500,
+          "pct": 48.3
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 6070,
+          "games": 12500,
+          "pct": 48.56
+        }
+      ]
+    },
+    {
+      "mode": "draft",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 5997,
+          "games": 12500,
+          "pct": 47.98
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 6051,
+          "games": 12500,
+          "pct": 48.41
+        }
+      ]
+    },
+    {
+      "mode": "all",
+      "entries": [
+        {
+          "kits": false,
+          "storm": false,
+          "wins": 6053,
+          "games": 12500,
+          "pct": 48.42
+        },
+        {
+          "kits": true,
+          "storm": true,
+          "wins": 6125,
+          "games": 12500,
+          "pct": 49
+        }
+      ]
+    }
+  ],
+  "campaignStars": {
+    "wuzhang": [
+      3975,
+      14,
+      278,
+      733
+    ],
+    "edict": [
+      1708,
+      1676,
+      1233,
+      383
+    ],
+    "guandu": [
+      3382,
+      242,
+      971,
+      405
+    ],
+    "gaoping": [
+      2782,
+      133,
+      273,
+      1812
+    ],
+    "hulao": [
+      1928,
+      1144,
+      1506,
+      422
+    ],
+    "chain": [
+      3677,
+      421,
+      276,
+      626
+    ],
+    "lettertrap": [
+      1533,
+      314,
+      1518,
+      1635
+    ],
+    "chibi": [
+      2486,
+      88,
+      792,
+      1634
+    ]
+  },
+  "conquests": {
+    "attempts": 5000,
+    "stagesIncludingRetries": [
+      5000,
+      2661,
+      1523,
+      954,
+      631
+    ],
+    "clears": 329
+  },
+  "tests": {
+    "local": 248,
+    "worker": 14,
+    "rejoin": 3000,
+    "rewindRestorations": 10000,
+    "screens": 12,
+    "clients": 8
+  }
+}
