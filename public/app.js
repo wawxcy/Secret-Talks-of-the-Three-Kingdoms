@@ -321,7 +321,11 @@ const galleryHeroes = [{"id":"cao","name":"曹操","title":"乱世雄主","skill
 {"id":"zhou","name":"周瑜","title":"江东都督","skill":"反间","text":"指定另外两人各自秘密选择一名怀疑对象。只公开是否一致，终局公开选择。","tips":["点两名立场相似的人，密选后分别追问。","让意见相左的人互相解释，别急着替人作证。"],"quote":"两位将军，怀疑谁？"},
 {"id":"guo","name":"郭嘉","title":"颍川奇佐","skill":"遗计","text":"出局而胜负未分时，选择一名存活者查验，再指定另一名存活者密收结果。","tips":["将查验交给有公信力的人，收信者可能也是内应。","用真实查验为同伴提供掩护。"],"quote":"这封密信，交给你了。"},
 {"id":"sun","name":"孙权","title":"江东雄主","skill":"制衡","text":"首投唯一最高且有次高票时，令最高与全部并列次高者重新受投，每人一票。","tips":["次高票有嫌疑人时，再考虑救下领票者。","先看加投范围里有几名盟军。"],"quote":"且慢，诸位再议！"}];
-const persona={"cao":["宁疑勿纵，善用试探",1,5,4,4,4,5],"liu":["宽仁重诺，先听辩解",5,2,1,3,1,2],"zhuge":["逐条核证，谋定后动",3,5,2,1,2,3],"sima":["耐心观望，伺机发难",1,5,1,1,1,5],"guan":["重诺守义，追究背约",4,3,3,3,4,1],"zhang":["直言快语，受激必争",3,2,5,5,5,1],"lv":["好胜敢斗，当面还击",2,2,5,5,4,3],"diao":["善解人意，借力周旋",3,4,2,3,3,5],"zhao":["慎选同伴，出手护人",4,4,2,2,1,1],"zhou":["争先定调，针锋相对",2,4,5,3,4,4],"guo":["另辟蹊径，敢押险招",3,3,4,5,2,4],"sun":["权衡利害，择机转向",3,4,3,2,2,3]};
+galleryHeroes.push({"id":"xiang","name":"孙尚香","title":"江东弓姬","skill":"枭姬","text":"预指一人。若当夜你遇袭身亡，公开此人是否有夜间行动。","quote":"纵使身陷重围，我亦不会束手待毙！","tips":["关注可疑夜间执行者，临终留下行动线索。","预判查验型武将的行动。"]},
+{"id":"xun","name":"荀彧","title":"颍川令君","skill":"王佐","text":"密查三名其他存活者，得知其中是否有内应。","quote":"观人察势，方知天下之谋。","tips":["交叉核对三人的旧票，别把命中当作单人查验。","利用三人范围分散对同伴的怀疑。"]},
+{"id":"huang","name":"黄忠","title":"定军老将","skill":"定军","text":"指定他人立刻锁定首投，搦战令原票失效时可重交。","quote":"老夫这一箭，便要看你如何抉择！","tips":["优先锁定已立状的可疑席位。","让可能跟票的盟军尽早决定。"]},
+{"id":"jia","name":"贾诩","title":"帷幕毒士","skill":"毒计","text":"遮蔽一席，使当夜针对该席的查验仅显示情报受阻。","quote":"真真假假之间，诸位又能信得几分？","tips":["慎选目标，避免干扰己方查验。","保护同伴或令旁人受疑。"]});
+const persona={xiang:['不惧围困，伺机反击',3,4,5,4,4,2],xun:['审察群议，逐一排疑',4,5,2,2,1,3],huang:['守阵待机，一箭定局',3,4,4,3,3,2],jia:['静察疑点，隐蔽意图',1,5,2,4,2,5],"cao":["宁疑勿纵，善用试探",1,5,4,4,4,5],"liu":["宽仁重诺，先听辩解",5,2,1,3,1,2],"zhuge":["逐条核证，谋定后动",3,5,2,1,2,3],"sima":["耐心观望，伺机发难",1,5,1,1,1,5],"guan":["重诺守义，追究背约",4,3,3,3,4,1],"zhang":["直言快语，受激必争",3,2,5,5,5,1],"lv":["好胜敢斗，当面还击",2,2,5,5,4,3],"diao":["善解人意，借力周旋",3,4,2,3,3,5],"zhao":["慎选同伴，出手护人",4,4,2,2,1,1],"zhou":["争先定调，针锋相对",2,4,5,3,4,4],"guo":["另辟蹊径，敢押险招",3,3,4,5,2,4],"sun":["权衡利害，择机转向",3,4,3,2,2,3]};
 function gallery(id='zhao'){
   const h=galleryHeroes.find(x=>x.id===id);
   if(!h)return;
@@ -839,7 +843,7 @@ function currentForm() {
   const a = actor();
   if (!a) return {};
   if (!drafts.has(a.id)) drafts.set(a.id, {
-    useSkill: !!a.nightSkill, target1: a.nightSkill?.targets[0] || '', target2: a.nightSkill?.targets[1] || '',
+    useSkill: !!a.nightSkill, target1: a.nightSkill?.targets[0] || '', target2: a.nightSkill?.targets[1] || '',target3:a.nightSkill?.targets[2]||'',
     voteTarget: a.vote || '', attackRevision: -1, orderKind: 'spy', orderTarget: ''
   });
   const draft = drafts.get(a.id);
@@ -856,10 +860,10 @@ function optionList(ids, value, placeholder = '请选择目标') {
 }
 function targetFields(type, f) {
   if (type === 'none') return '';
-  const a = actor(), two = type.startsWith('two');
-  const ids = alive().filter(p => !['other','twoOthers'].includes(type) || p.id !== a.id).map(p => p.id);
+  const a = actor(), two = type.startsWith('two')||type==='threeOthers';
+  const ids = alive().filter(p => !['other','twoOthers','threeOthers'].includes(type) || p.id !== a.id).map(p => p.id);
   return `<div class="selection-row ${two ? '' : 'one'}"><label class="field"><span>${two ? '第一名目标' : '行动目标'}</span><select data-field="target1">${optionList(ids, f.target1)}</select></label>
-    ${two ? `<label class="field"><span>第二名目标</span><select data-field="target2">${optionList(ids, f.target2)}</select></label>` : ''}</div>`;
+    ${two ? `<label class="field"><span>第二名目标</span><select data-field="target2">${optionList(ids, f.target2)}</select></label>` : ''}${type==='threeOthers'?`<label class="field"><span>第三名目标</span><select data-field="target3">${optionList(ids,f.target3)}</select></label>`:''}</div>`;
 }
 function skillInfo(h, used) {
   return `<div class="skill-heading"><div class="skill-emblem">${h.glyph}</div><div><div class="skill-title">${h.skill}</div><div class="tiny muted">${h.name} · ${used ? '本局已用' : '全局限一次'}</div></div></div><p class="skill-description">${esc(h.text)}</p>`;
@@ -947,7 +951,7 @@ function privatePanel() {
     <button class="${secretReveal ? 'secondary' : 'primary'} wide" data-action="toggle-secret">${secretReveal ? '收起密令' : state.phase === 'night' && p.alive ? '查看身份与夜间行动' : '查看身份'}</button>${content}${confirm}${secretReveal?schemePanel(a,p):''}</section>`;
 }
 function nightActions(a, h, f) {
-  const canUse = h.timing === 'night' && !a.skillUsed;
+  const canUse = h.timing === 'night' && !a.skillUsed&&(h.id!=='xun'||alive().length>=4);
   let html = skillInfo(h, a.skillUsed);
   if (canUse) html += `<label class="checkline"><input type="checkbox" data-field="useSkill" ${f.useSkill ? 'checked' : ''}><span>本夜发动「${h.skill}」</span></label>${f.useSkill ? targetFields(h.type, f) : '<p class="tiny muted">保留技能，今晚只确认个人行动。</p>'}`;
   else html += `<p class="tiny muted">${a.skillUsed ? '技能已用。' : '技能在白天发动。'}请确认个人行动。</p>`;
@@ -1350,10 +1354,11 @@ function actorActions(a, p, h) {
       : skillInfo(h, a.skillUsed) + (h.timing === 'discussion' && !a.skillUsed
       ? `${targetFields(h.type, f)}<button class="primary" data-action="use-skill">公开发动「${h.skill}」</button>`
       : '<div class="notice">轮到你时，谈谈昨夜的线索和你怀疑的人。</div>');
-    return daytime + orderForm(a, f);
+    return (state.council.pin===p.id?pinBallot(p,a,f):'')+daytime + orderForm(a, f);
   }
   if (voting()) {
     const runoff = state.phase === 'revote';
+    if(!runoff&&state.council.pin===p.id)return pinBallot(p,a,f);
     const ids = runoff ? state.council.tied : state.council.duel || alive().map(p => p.id);
     return `<h3>${runoff ? (state.lastVote?.balance ? '制衡加投' : '平票加投') : '写下你的放逐票'}</h3><p class="tiny muted">${runoff ? '只能投给候选者，每人一票。再次平票则无人出局。' : state.council.duel ? '搦战生效，只能选择两名候选人。' : '可以投给任何存活者，包括自己。'}可弃票，锁票前可以修改。</p>
       <label class="field"><span>投票目标</span><select data-field="voteTarget">${optionList(ids, f.voteTarget, '弃票')}</select></label>
@@ -1631,7 +1636,7 @@ function medalPanel(){
   const heroes=new Set([...old.heroes,...rows.map(r=>r.hero)]);
   const claimed=new Set([...old.badges,...rows.flatMap(r=>r.badges||[])]);
   const count=galleryHeroes.filter(h=>heroes.has(h.name)).length;
-  if(count===12)claimed.add('master');
+  if(count>=12)claimed.add('master');
   const all=rows.concat(old.history||[]);
   if(all.some((r,i)=>r.won&&all[i+1]?.won&&all[i+2]?.won))claimed.add('streak');
   if(galleryHeroes.filter(h=>mastery(h.name,all).rank>=2).length>=3)claimed.add('veteran');
@@ -1709,7 +1714,7 @@ function growthPanel(rows){
  const spy=rows.filter(r=>r.faction==='spy').length;
  const frame=chosenHero?chosenHero.name+' · '+mastery(chosenHero.name,all).title:'素面';
  return '<section class="profile"><h3>我的将印　'+esc(frame)+'</h3><p>常用武将 '+(fav?.n?fav.name:'—')+' · 盟军 '+(rows.length-spy)+' 局 · 内应 '+spy+' 局</p>'+
- '<details><summary>十二将熟练度与头像框</summary><p class="tiny">每局出场 +5、发动技能 +3、胜利 +5。称号与边框仅本人可见。</p><button class="small" data-action="wear" data-hero="">卸下将印</button>'+
+ '<details><summary>十六将熟练度与头像框</summary><p class="tiny">每局出场 +5、发动技能 +3、胜利 +5。称号与边框仅本人可见。</p><button class="small" data-action="wear" data-hero="">卸下将印</button>'+
  galleryHeroes.map(h=>'<div class="rank-line">'+masteryBar(h.name,all)+'<button data-action="wear" data-hero="'+h.id+'" '+(all.some(r=>r.hero===h.name)?'':'disabled')+'>'+(chosenHero===h?'已佩戴':'佩戴')+'</button></div>').join('')+'</details>'+
  '<button class="small" data-action="save-profile">导出战绩</button> <button class="small" data-action="load-profile">合并存档</button></section>';
 }
@@ -2318,7 +2323,7 @@ let selection=null;
 function lineupPanel(){
   if(state.training?.mission || !state.lineup)return '';
   const {mode,ids,warning}=state.lineup, edit=isOwner()||isHost();
-  const hint={classic:'沿用原八将。',random:'十二抽八，至少一位查验将，守护最多两位，干预投票最多三位。仅有鹰视时避开搦战、离间、制衡齐出的组合。',draft:'按座次从三位武将中选一位，全员选完再发阵营。',custom:ids.map(id=>getHero(id).name).join(' · ')};
+  const hint={classic:'沿用原八将。',random:'十六抽八，至少一位查验将，守护最多两位，干预投票最多三位。仅有鹰视时避开搦战、离间、制衡齐出的组合。',draft:'按座次从三位武将中选一位，全员选完再发阵营。',custom:ids.map(id=>getHero(id).name).join(' · ')};
   const options=Object.entries(lineupNames).map(([key,name])=>'<button class="small '+(mode===key?'primary':'secondary')+'" data-action="lineup" data-id="'+key+'">'+name+'</button>').join('');
   const picker=selection && edit ? '<div class="pool">'+state.heroes.map(h=>'<button data-action="roster-toggle" data-id="'+h.id+'" aria-pressed="'+selection.includes(h.id)+'">'+h.name+'<small>'+h.skill+'</small></button>').join('')+
     '</div><button class="primary" data-action="roster-apply" '+(selection.length===8?'':'disabled')+'>确认阵容 · '+selection.length+' / 8</button> <button class="secondary" data-action="roster-cancel">取消</button>':'';
@@ -2691,7 +2696,7 @@ document.addEventListener('click', async event => {
   const a = actor();
   if (!a) return;
   const f = currentForm(), h = getHero(a.heroId), acting = isHost() ? {actAs:a.id} : {};
-  const targets = h.type === 'none' ? [] : [f.target1, f.target2].filter(Boolean);
+  const targets = h.type === 'none' ? [] : [f.target1, f.target2,f.target3].filter(Boolean);
   if(type==='card')return send({type,...acting,ids:Array.from(document.querySelectorAll('.kit-choice'),s=>s.value)},'锦囊已发动');
   if(type==='cardAnswer')return send({type,...acting,stance:Number(b.dataset.n)});
   if (type === 'submit-night') {
@@ -2930,7 +2935,7 @@ function setupRoom(){
 
 function formationScore(ids){
  const count=(...pool)=>pool.filter(h=>ids.includes(h)).length;
- const check=count('sima','guo','zhuge'),protect=count('liu','guan','zhao'),control=count('diao','cao','sun','lv');
+ const check=count('sima','guo','zhuge','xun'),protect=count('liu','guan','zhao'),control=count('diao','cao','sun','lv','huang');
  const values=[Math.min(10,check*3+count('zhou')),Math.min(10,protect*3+count('zhang')),Math.min(10,control*3),Math.min(10,count('zhou','zhang','guo','sima','zhuge')*2+count('diao','sun'))];
  const stars=Math.max(1,5-(check===0?2:0)-(protect===0||protect>2?1:0)-(control>3||control===0?1:0)-(check<2&&control>=3?1:0));
  const advice=check<1||check<2&&control>=3?'查验线索偏少，换入诸葛亮或郭嘉。':!protect?'可以换入关羽，提高生存能力。':protect>2?'保护技能集中，建议换入司马懿。':control>3?'改票技能较多，可换入周瑜。':!control?'加入曹操或孙权，增加票型变化。':'查验和保护均有覆盖，留意技能使用顺序。';
@@ -3120,4 +3125,10 @@ function recountNote(v){
  if(v.ballots.some(b=>b.masked))notes.push('瞒天过海 · 暂隐的首投将在次日揭晓');
  return (v.cards||[]).map(c=>'<span class="card-mark">'+heroName(c.actor)+' · '+esc(tacticNames[c.key])+(c.denied?'（已抵消）':'')+'</span>').join('')+
  (notes.length?'<div class="turn-seal">'+(v.saved?expression(person(v.saved).heroId,false):'')+'<b>'+notes.join('<br>')+'</b></div>':'');
+}
+
+function pinBallot(p,a,f){
+ const ids=state.council.duel||alive().map(x=>x.id);
+ if(p.voted)return '<div class="notice">定军 · 首投已锁定，搦战令目标失效时可重选。</div>';
+ return '<div class="notice">黄忠定军 · 请提前锁定首投，提交后不能修改。<select data-field="voteTarget">'+optionList(ids,f.voteTarget,'弃票')+'</select><button data-action="submit-vote">锁定首投</button></div>';
 }

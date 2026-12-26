@@ -31,6 +31,6 @@ async function worker(){
 }
 Promise.all(Array.from({length:12},worker)).then(()=>{
  const out=[...summary.values()].map(r=>({...r,percent:+(r.wins*100/r.games).toFixed(2),rosters:r.rosters.size}));
- if(out[3].rosters!==495||out.reduce((s,r)=>s+r.games,0)!==1155000)throw Error('coverage');
+ if(out[3].rosters!==12870||out.reduce((s,r)=>s+r.games,0)!==1155000)throw Error('coverage');
  console.log(JSON.stringify(out,null,2));
 }).catch(e=>{console.error(e);process.exitCode=1});

@@ -8,7 +8,7 @@ async function groups(list,n,parts,first) {
  const sum=f=>data.reduce((s,r)=>s+f(r),0);
  const wins=sum(r=>Object.values(r.levels).reduce((a,v)=>a+v.ally,0));
  const unique=new Set(data.flatMap(r=>Object.keys(r.rosters))).size;
- if(mode==='all'&&unique!==495)throw Error('missing roster');
+ if(mode==='all'&&unique!==12870)throw Error('missing roster');
  return {mode:mode||'classic',games:n,wins,percent:+(100*wins/n).toFixed(2),rosters:unique,replays:sum(r=>r.replays)};
  }));
  return rows;

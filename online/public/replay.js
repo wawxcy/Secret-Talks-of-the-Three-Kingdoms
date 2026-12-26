@@ -24,6 +24,10 @@ const EXTRA_HEROES = [
   {id:'guo',name:'郭嘉',title:'颍川奇佐',skill:'遗计',timing:'bequest',type:'twoOthers',text:'出局而胜负未分时，选择一名存活者查验，再指定另一名存活者密收结果。',color:'#a1bac8',glyph:'郭'},
   {id:'sun',name:'孙权',title:'江东雄主',skill:'制衡',timing:'balance',type:'none',text:'首投唯一最高且有次高票时，令最高与全部并列次高者重新受投，每人一票。',color:'#c6a0e6',glyph:'孙'}
 ];
+EXTRA_HEROES.push({"id":"xiang","name":"孙尚香","title":"江东弓姬","skill":"枭姬","timing":"night","type":"other","text":"预指一人。若当夜你遇袭身亡，公开此人是否有夜间行动。","color":"#df7661","glyph":"弓"},
+{"id":"xun","name":"荀彧","title":"颍川令君","skill":"王佐","timing":"night","type":"threeOthers","text":"密查三名其他存活者，得知其中是否有内应。","color":"#82cabb","glyph":"荀"},
+{"id":"huang","name":"黄忠","title":"定军老将","skill":"定军","timing":"discussion","type":"other","text":"指定他人立刻锁定首投，搦战令原票失效时可重交。","color":"#ddb566","glyph":"黄"},
+{"id":"jia","name":"贾诩","title":"帷幕毒士","skill":"毒计","timing":"night","type":"other","text":"遮蔽一席，使当夜针对该席的查验仅显示情报受阻。","color":"#aa89cb","glyph":"贾"});
 const ALL_HEROES = [...HEROES,...EXTRA_HEROES];
 const OLD_HEROES = HEROES.map(hero => {
   if (hero.id === 'cao') return {...hero, text: '投票前公开发动，本轮你的一张选票按两票计算。'};
@@ -516,16 +520,16 @@ function scarceIntel(ids) {
 }
 function recommended(ids) {
   const count=list=>list.filter(h=>ids.includes(h)).length;
-  return count(['zhuge','sima','guo'])>0 && !(scarceIntel(ids) && count(['lv','diao','sun'])===3) && count(['liu','guan','zhao'])<=2 && count(['cao','lv','diao','sun'])<=3;
+  return count(['zhuge','sima','guo','xun'])>0 && !(scarceIntel(ids) && count(['lv','diao','sun'])===3) && count(['liu','guan','zhao'])<=2 && count(['cao','lv','diao','sun','huang'])<=3;
 }
 function lineupAdvice(ids) {
   const n=group=>group.filter(id=>ids.includes(id)).length;
-  const info=n(['zhuge','sima','guo']), control=n(['diao','lv','sun','cao']), guard=n(['zhao','liu','guan']);
+  const info=n(['zhuge','sima','guo','xun']), control=n(['diao','lv','sun','cao','huang']), guard=n(['zhao','liu','guan']);
   const advice=!info?'建议换入诸葛亮或司马懿提供线索。':!ids.includes('zhuge')&&control>=3?'改票手段多，建议用诸葛亮替换一名控票武将。':guard>2?'保护过多，可换入查验武将。':'可按喜好调整，郭嘉需要出局才能查验。';
   return {info,control,guard,advice};
 }
 // Weigh one public claim per source. An accusation remains a claim, even for a daytime hero.
-const TRAITS={"cao":["宁疑勿纵，善用试探",1,5,4,4,4,5],"liu":["宽仁重诺，先听辩解",5,2,1,3,1,2],"zhuge":["逐条核证，谋定后动",3,5,2,1,2,3],"sima":["耐心观望，伺机发难",1,5,1,1,1,5],"guan":["重诺守义，追究背约",4,3,3,3,4,1],"zhang":["直言快语，受激必争",3,2,5,5,5,1],"lv":["好胜敢斗，当面还击",2,2,5,5,4,3],"diao":["善解人意，借力周旋",3,4,2,3,3,5],"zhao":["慎选同伴，出手护人",4,4,2,2,1,1],"zhou":["争先定调，针锋相对",2,4,5,3,4,4],"guo":["另辟蹊径，敢押险招",3,3,4,5,2,4],"sun":["权衡利害，择机转向",3,4,3,2,2,3]};
+const TRAITS={xiang:['不惧围困，伺机反击',3,4,5,4,4,2],xun:['审察群议，逐一排疑',4,5,2,2,1,3],huang:['守阵待机，一箭定局',3,4,4,3,3,2],jia:['静察疑点，隐蔽意图',1,5,2,4,2,5],"cao":["宁疑勿纵，善用试探",1,5,4,4,4,5],"liu":["宽仁重诺，先听辩解",5,2,1,3,1,2],"zhuge":["逐条核证，谋定后动",3,5,2,1,2,3],"sima":["耐心观望，伺机发难",1,5,1,1,1,5],"guan":["重诺守义，追究背约",4,3,3,3,4,1],"zhang":["直言快语，受激必争",3,2,5,5,5,1],"lv":["好胜敢斗，当面还击",2,2,5,5,4,3],"diao":["善解人意，借力周旋",3,4,2,3,3,5],"zhao":["慎选同伴，出手护人",4,4,2,2,1,1],"zhou":["争先定调，针锋相对",2,4,5,3,4,4],"guo":["另辟蹊径，敢押险招",3,3,4,5,2,4],"sun":["权衡利害，择机转向",3,4,3,2,2,3]};
 function disposition(id,faction){
  const [style,trust,vigilance,attack,risk,grudge,deceit]=TRAITS[id];
  const spy=faction==='spy';
@@ -680,12 +684,12 @@ function checkWinner(room) {
 }
 function validateTargets(room, player, targets, kind) {
   ensure(Array.isArray(targets), '请选择目标');
-  const count = kind.startsWith('two') ? 2 : kind === 'none' ? 0 : 1;
+  const count = kind==='threeOthers'?3:kind.startsWith('two') ? 2 : kind === 'none' ? 0 : 1;
   ensure(targets.length === count, `需要选择 ${count} 名目标`);
   ensure(new Set(targets).size === targets.length, '目标不能重复');
   for (const id of targets) {
     ensure(getPlayer(room, id).alive, '只能选择存活玩家');
-    if (kind === 'other' || kind === 'twoOthers') ensure(id !== player.id, '这个技能不能选择自己');
+    if (kind === 'other' || kind.endsWith('Others')) ensure(id !== player.id, '这个技能不能选择自己');
   }
 }
 function submitAttack(room, player, data) {
@@ -729,6 +733,8 @@ function resolveNight(room, {saveNight = true} = {}) {
   if (saveNight) checkpoint(room);
   const zhang = living(room).find(player => player.heroId === 'zhang');
   const blocked = zhang && skills[zhang.id]?.targets[0];
+  const jia=living(room).find(p=>p.heroId==='jia'&&p.id!==blocked);
+  const veil=jia&&skills[jia.id]?.targets[0];
   const actions = new Set([...Object.keys(skills), executor.id]);
   let protectedId = null;
   let escort = null;
@@ -752,7 +758,24 @@ function resolveNight(room, {saveNight = true} = {}) {
       room.botMemory[player.id] ??= [];
       room.botMemory[player.id].push({day: room.day, ...entry});
     };
+    if(['xun','zhuge','sima'].includes(player.heroId)&&veil&&targets.includes(veil)){
+      record('情报受阻');tell(player,room,'查验未果 · 情报受阻。',{obscured:true});continue;
+    }
     switch (player.heroId) {
+      case 'jia':record('遮蔽生效');tell(player,room,'毒计已布下。');break;
+      case 'xiang':{
+        const fallen=target===player&&!actors.some(p=>p.id!==blocked&&['guan','zhao'].includes(p.heroId)&&skills[p.id].targets[0]===id);
+        const result=!fallen?'未触发':first.id===veil?'情报受阻':actions.has(first.id)?'有行动':'无行动';
+        record(result);
+        if(fallen)log(room,'孙尚香临终发动枭姬 · '+heroTitle(room,first.id)+'当夜'+result);
+        tell(player,room,'枭姬 · '+result);break;
+      }
+      case 'xun':{
+        const any=targets.some(t=>getPlayer(room,t).faction==='spy');
+        const result=any?'至少一名内应':'均为盟军';
+        record(result);remember({skill:'xun',targets,any});
+        tell(player,room,'王佐 · '+targets.map(t=>heroTitle(room,t)).join('、')+'中'+result,{hero:'xun',skill:'王佐',targets,any});break;
+      }
       case 'zhuge': {
         const second = getPlayer(room, targets[1]);
         const same = first.faction === second.faction;
@@ -807,7 +830,7 @@ function resolveNight(room, {saveNight = true} = {}) {
     tell(escort.actor,room,'「龙胆」' + event.result);
   }
   if (hasDeclarations(room)) room.nightHistory.push({
-    ...(rescued ? {escort:victim.id} : {}),
+    ...(veil?{veil}:{}), ...(rescued ? {escort:victim.id} : {}),
     day: room.day, executor: executor.id, target: target.id, saved: protectedId === target.id, skills: events
   });
   if (protectedId === target.id) log(room, '昨夜无人阵亡。');
@@ -991,6 +1014,13 @@ function castSkill(room, player, targets = []) {
   checkpoint(room);
   player.skillUsed = true;
   switch (player.heroId) {
+    case 'huang':{
+      const peer=getPlayer(room,targets[0]);
+      room.council.pin=peer.id;
+      log(room,'黄忠定军 · '+heroTitle(room,peer.id)+'须提前锁定首投。');
+      if(peer.simulated)vote(room,peer,smartVote(room,peer,room.council.duel||living(room).map(x=>x.id)));
+      return;
+    }
     case 'zhou': return startIntrigue(room,player,targets);
     case 'sun': {
       const c = room.council;
@@ -1011,6 +1041,8 @@ function castSkill(room, player, targets = []) {
     case 'lv':
       room.council.duel = [player.id, targets[0]];
       room.council.duelId = uid();
+      const pinned=room.council.pin;
+      if(pinned&&room.council.votes[pinned]&&!room.council.duel.includes(room.council.votes[pinned]))delete room.council.votes[pinned];
       log(room, `${player.name}（吕布）向 ${getPlayer(room, targets[0]).name} 搦战，本轮只能投这两人或弃票。`);
       break;
     case 'diao':
@@ -1024,7 +1056,9 @@ function castSkill(room, player, targets = []) {
 }
 function vote(room, player, target) {
   const revote = room.phase === 'revote';
-  ensure((room.phase === 'voting' || revote) && player.alive, '当前无法投票');
+  const pinned=room.council?.pin===player.id&&!revote;
+  if(pinned)ensure(!(player.id in room.council.votes),'定军已锁定首投');
+  ensure((room.phase === 'voting' || revote || pinned&&room.phase==='discussion') && player.alive, '当前无法投票');
   if (target) {
     ensure(getPlayer(room, target).alive, '只能投存活玩家');
     if (revote) ensure(room.council.tied.includes(target), room.lastVote?.balance ? '制衡加投只能投给指定候选人' : '加投只能投给并列者');
@@ -1484,6 +1518,7 @@ function botSuspicion(room, bot) {
   // 盟军视角：仅解析自己的私密情报
   const mem = room.botMemory?.[bot.id] || [];
   for (const note of mem) {
+    if(note.skill==='xun')for(const id of note.targets)add(id,note.any?6:-180);
     if(note.skill==='guo')add(note.target,note.spy?190:-135);
     if (note.skill === 'zhuge') {
       const [aId, bId] = note.pair;
@@ -1620,7 +1655,12 @@ function smartNight(room, bots) {
       const scores = botSuspicion(room, bot);
       const others = active.filter(p => p.id !== bot.id).map(p => p.id);
       const urge=nature(bot,room.day).eagerness;
-      if (hero.id === 'zhuge' && others.length >= 2 && (room.day > 1 || randomInt(100) < 80+urge)) {
+      if(hero.id==='xun'&&others.length>=3){
+        targets=shuffle(others).slice(0,3);useSkill=true;
+      }else if(hero.id==='jia'||hero.id==='xiang'){
+        const peer=bot.faction==='spy'&&hero.id==='jia'&&others.find(id=>getPlayer(room,id).faction==='spy');
+        targets=[peer||pickByScore(others,scores)];useSkill=true;
+      }else if (hero.id === 'zhuge' && others.length >= 2 && (room.day > 1 || randomInt(100) < 80+urge)) {
         const pool = [...others].sort((a, b) => Math.abs(scores.get(a) ?? 0) - Math.abs(scores.get(b) ?? 0));
         const pickPool = pool.slice(0, Math.min(4, pool.length));
         const first = pickPool[randomInt(pickPool.length)];
@@ -1666,6 +1706,8 @@ function smartNight(room, bots) {
 function smartDiscussion(room) {
   const bots = living(room).filter(p => p.simulated);
   if (!bots.length) return;
+  const archer=bots.find(p=>p.heroId==='huang'&&!p.skillUsed);
+  if(archer)castSkill(room,archer,[pickByScore(living(room).filter(x=>x!==archer).map(x=>x.id),botSuspicion(room,archer))]);
   // 1. 曹操「挟令」与吕布「搦战」按线索节制发动
   const cao = bots.find(p => p.heroId === 'cao' && !p.skillUsed);
   if (cao) {
@@ -1759,6 +1801,10 @@ function claimFor(room, bot, note) {
   const threshold=Math.max(0,LEVELS[room.difficulty || 'normal'].bluff+(nature(bot,room.day).deceit-3)*5);
   const invert = bot.faction==='spy' && randomInt(100)<(spyPlan(room,bot)?.mode==='bluff' ? Math.min(90,threshold+5) : threshold);
   const id = note.target;
+  if(note.skill==='xun'){
+    const any=invert?!note.any:note.any;
+    return {target:note.targets[0],stance:any?0:-1,text:'我查了'+note.targets.map(name).join('、')+'，'+(any?'其中至少有一名内应。':'三位都是盟军。')};
+  }
   if(note.skill==='guo' && getPlayer(room,id).alive) {
     if(randomInt(100)<(bot.faction==='spy'?35:12))return;
     const accused=invert?!note.spy:note.spy;
@@ -2267,6 +2313,10 @@ function smartDefenseSpeech(room, bot) {
 }
 // 性格跟随武将。决策只接收该席自己的判断、公开表态和公开票簿。
 const TEMPER = {
+ xiang:{style:'果敢',own:18,crowd:5,promise:32,lead:'且听我说！',ask:'敢当众表态吗？',reply:'有话直说。'},
+ xun:{style:'慎思',own:18,crowd:5,promise:32,lead:'彧有一问。',ask:'可有旁证？',reply:'还请细思。'},
+ huang:{style:'坚毅',own:18,crowd:5,promise:32,lead:'老夫直言。',ask:'此票可敢先定？',reply:'老夫在此。'},
+ jia:{style:'善谋',own:18,crowd:5,promise:32,lead:'倒也未必。',ask:'若他所言不实呢？',reply:'此处有疑。'},
   zhao:{style:'果敢', own:17,crowd:6,promise:42,lead:'云愿请命。',ask:'昨夜谁值得护卫？',reply:'请据实相告。'},
   zhou:{style:'洞察', own:20,crowd:5,promise:28,lead:'且听公瑾一言。',ask:'谁与你同心？',reply:'两相印证，自有分晓。'},
   guo:{style:'奇谋', own:16,crowd:4,promise:23,lead:'嘉有一计。',ask:'若此人无辜，又当如何？',reply:'不妨再推一步。'},
@@ -2382,7 +2432,7 @@ function hypotheses(seats,self,notes,ballots,prior,genius=false){
  for(let i=0;i<pool.length;i++)for(let j=i+1;j<pool.length;j++){
   const pair=[pool[i].id,pool[j].id],spy=id=>pair.includes(id);
   if(known.some(p=>!spy(p.id)))continue;
-  if(notes.some(n=>n.skill==='zhuge'?(spy(n.pair[0])===spy(n.pair[1]))!==n.same:
+  if(notes.some(n=>n.skill==='xun'?n.targets.some(spy)!==n.any:n.skill==='zhuge'?(spy(n.pair[0])===spy(n.pair[1]))!==n.same:
     n.skill==='guo'?spy(n.target)!==n.spy:
     n.skill==='sima'&&n.acted&&seats.find(p=>p.id===n.target)?.dayHero&&!spy(n.target)))continue;
   let rating=pair.reduce((s,id)=>s+Math.min(55,Math.max(-55,prior.get(id)||0)),0);
@@ -2630,6 +2680,10 @@ function leaveLetter(room,player,targets) {
   checkpoint(room);
   const [checked,recipient] = targets.map(id => getPlayer(room,id));
   player.skillUsed = true;
+  if(room.legacyWindow.after==='discussion'&&room.nightHistory.at(-1)?.veil===checked.id){
+    for(const x of [player,recipient])tell(x,room,'遗计密信 · 情报受阻。');
+    log(room,'郭嘉已密授遗计。');return closeLegacy(room);
+  }
   const text = '遗计密信 · ' + heroTitle(room,checked.id) + '的阵营为' + (checked.faction === 'spy' ? '内应' : '盟军');
   tell(recipient,room,text,{hero:'guo',targets:[checked.id],spy:checked.faction==='spy',skill:'遗计'});
   if(recipient.simulated){
@@ -3022,7 +3076,7 @@ function serialize(room, auth) {
       conflicts:h.evidence.filter(e => e.broken).map(e => ({actor:e.actor, fact:e.fact}))})),
     recap: ended && hasDeclarations(room) ? recap(room, votes) : null,
     council: council ? {
-      doubleVoter: council.doubleVoter, doubleId: council.doubleId ?? null,
+      pin:council.pin, doubleVoter: council.doubleVoter, doubleId: council.doubleId ?? null,
       duel: council.duel, duelId: council.duelId ?? null,
       diaochanId: council.diaochanId ?? null, rescueId: council.rescueId ?? null, tallyId: council.tallyId ?? null,
       questions:room.phase==='discussion'&&me?.alive?Object.fromEntries(living(room).filter(p=>p!==me).map(p=>[p.id,questionsFor(room,p.id)])):undefined,

@@ -29,7 +29,7 @@ test('十二将性格、阵营修正与图鉴相符',()=>{
  styles.add(a.style);assert(src.includes(a.style));assert.equal(a.deceit,0);assert.ok(b.deceit>0&&b.trust<=a.trust);
  for(const k of ['trust','vigilance','attack','risk','grudge','deceit'])assert.ok(b[k]>=1&&b[k]<=5);
  }
- assert.equal(styles.size,12);
+ assert.equal(styles.size,16);
 });
 test('变更阵营只影响本人决策，不公开伪装数值',()=>{
  const {p,view}=table();const before=view(4).players;p[0].faction='ally';p[6].faction='spy';

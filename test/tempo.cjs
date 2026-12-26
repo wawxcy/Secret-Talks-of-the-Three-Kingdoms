@@ -8,7 +8,7 @@ Promise.all(Array.from({length:10},async(_,i)=>{
   for(const k of Object.keys(row))row[k]+=a[k];
  }
 })).then(()=>{
- assert.equal(Object.keys(totals).length,36);
+ assert.equal(Object.keys(totals).length,48);
  assert.equal(Object.values(totals).reduce((s,a)=>s+a.games,0),700000);
  console.log(JSON.stringify(totals,null,2));
 }).catch(e=>{console.error(e.message.slice(-650));process.exitCode=1});

@@ -29,3 +29,40 @@ test('战术意图仅写入私有评分记录',()=>{
 test('同伴阵亡后不再诱使其表态',()=>{
  const {r,p}=scheme();p[1].alive=false;assert.equal(g.diversion(r,p[0]),undefined);
 });
+
+function newTable(){
+ const {p,r,see}=table();r.smartBots=false;
+ ['xiang','xun','jia','huang','lv','zhang','guan','sima'].forEach((h,i)=>Object.assign(p[i],{heroId:h,alive:true,simulated:false,faction:i>=6?'spy':'ally',skillUsed:false,messages:[]}));
+ r.night.skills={};r.night.attack={executor:p[7].id,target:p[0].id};r.botMemory={};r.declarations=[];
+ const cast=(i,...ids)=>g.castSkill(r,p[i],ids.map(n=>p[n].id));
+ return {r,p,see,cast};
+}
+for(const flag of ['无保护','守义','龙胆','断喝','毒计','鹰视被遮蔽','毒计被断喝','无行动'])test('夜间顺序 '+flag,()=>{
+ const {r,p,cast}=newTable();cast(0,flag==='无行动'?3:7);cast(1,3,4,7);
+ if(flag==='龙胆')p[6].heroId='zhao';
+ if(['龙胆','守义'].includes(flag))cast(6,0);
+ if(flag==='断喝')cast(5,0);
+ if(flag==='毒计'||flag==='毒计被断喝')cast(2,7);
+ if(flag==='毒计被断喝')cast(5,2);
+ if(flag==='鹰视被遮蔽'){cast(7,3);cast(2,3)}
+ g.resolveNight(r);const reveal=r.logs.find(x=>x.text.includes('临终发动'));
+ assert.equal(!!reveal,!['龙胆','守义','断喝'].includes(flag));
+ if(reveal)assert(reveal.text.endsWith(flag==='毒计'?'情报受阻':flag==='无行动'?'无行动':'有行动'));
+ const note=p[1].messages.at(-1).text;
+ assert(note.includes(['毒计','鹰视被遮蔽'].includes(flag)?'情报受阻':'至少一名内应'));
+ if(flag==='鹰视被遮蔽')assert(p[7].messages.at(-1).text.includes('情报受阻'));
+});
+for(const ids of [[1,2,3],[2,2,3],[3,4],[2,3,4,5]])test('王佐目标校验 '+ids,()=>{
+ const {cast}=newTable();assert.throws(()=>cast(1,...ids));
+});
+test('王佐全清仅本人可知',()=>{
+ const {r,p,cast,see}=newTable();cast(1,2,3,4);g.resolveNight(r);
+ assert(p[1].messages[0].text.includes('均为盟军'));assert(!JSON.stringify(see()).includes('均为盟军'));
+});
+for(const [first,unlock] of [[1,true],[4,false],[0,false],[null,false]])test('定军与搦战 '+first,()=>{
+ const {r,p,cast,see}=newTable();r.phase='discussion';cast(3,2);
+ const vote=n=>g.vote(r,p[2],p[n]?.id||null);
+ vote(first);assert.throws(()=>vote(4));assert(!see().council.votes);
+ cast(4,0);assert.equal(p[2].id in r.council.votes,!unlock);if(unlock)vote(4);
+ assert.throws(()=>vote(0));r.phase='revote';r.council.tied=[p[0].id,p[4].id];r.council.votes={};vote(0);vote(4);
+});

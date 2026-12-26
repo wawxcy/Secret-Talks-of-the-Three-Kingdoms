@@ -30,7 +30,7 @@ function summarize(mode,parts){
    }
  }
  assert.equal(games,presets.includes(mode)?9000:125000);
- if(mode==='all')assert.equal(roster.size,495);
+ if(mode==='all')assert.equal(roster.size,12870);
  return {mode:mode||'classic',games,allyWins:wins,allyPercent:Number((100*wins/games).toFixed(2)),rosters:roster.size,replays,nights,levels};
 }
 async function main(){

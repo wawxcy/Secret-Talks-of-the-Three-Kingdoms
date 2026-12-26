@@ -29,7 +29,7 @@ async function run(){
 }
 Promise.all(Array.from({length:12},run)).then(()=>{
  const out=[...summary.values()].map(r=>({...r,percent:+(r.wins*100/r.games).toFixed(2),rosters:r.rosters.size}));
- assert.equal(out.at(-1).rosters,495);assert.equal(out[0].isolated,100000);
+ assert.equal(out.at(-1).rosters,12870);assert.equal(out[0].isolated,100000);
  assert.equal(Object.keys(out[1].events).length,8);
  assert.equal(out.reduce((s,r)=>s+r.games,0),1750000);
  console.log(JSON.stringify(out,null,2));

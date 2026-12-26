@@ -63,18 +63,18 @@ test('无正次高不制衡，放逐遗计结束后进入白天结算',()=>{
   skip(r);assert.equal(r.phase,'bequest');skip(r);assert.equal(r.phase,'day_result');
 });
 
-test('495 种自选阵容均可发牌，非法或越权改阵容拒绝',()=>{
+test('12870 种自选阵容均可发牌，非法或越权改阵容拒绝',()=>{
   const r=table();let count=0;
   const pick=ids=>g.action(r,host,{type:'lineup',mode:'custom',ids});
   assert.throws(()=>pick(Array(8).fill('liu')));
   assert.throws(()=>g.action(r,auth(r.players[0]),{type:'lineup',mode:'draft'}));
-  for(let mask=0;mask<4096;mask++){
+  for(let mask=0;mask<65536;mask++){
     const ids=g.ALL_HEROES.filter((_,i)=>mask&(1<<i)).map(h=>h.id);if(ids.length!==8)continue;
     pick(ids);r.players.forEach(p=>p.lobbyReady=true);g.start(r);
     assert.deepEqual(new Set(r.players.map(p=>p.heroId)),new Set(ids));
     g.action(r,host,{type:'reset'});count++;
   }
-  assert.equal(count,495);
+  assert.equal(count,12870);
 });
 test('轮选候选仅当事人和主持人可见，最后才分阵营，撤销可还原',()=>{
   const r=table();r.lineup={mode:'draft'};g.start(r);

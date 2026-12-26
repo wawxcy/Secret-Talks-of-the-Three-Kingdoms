@@ -8,7 +8,7 @@ const first = Number(process.argv[3] || 1);
 const mode=process.argv[4] || '';
 const mission=mode.includes('+')?'':['random','all','draft'].includes(mode)?'':mode;
 const lineups=[];
-if(mode==='all')for(let mask=0;mask<4096;mask++){
+if(mode==='all')for(let mask=0;mask<65536;mask++){
   if(mask.toString(2).split('1').length===9)lineups.push(mask);
 }
 const filename = require.resolve('../game.cjs');
@@ -126,8 +126,8 @@ function play(index) {
         send('attack',{attackTarget:target, executor:me.id, expectedAttackRevision:me.attackRevision});
       }
       const skill = v.heroes.find(h => h.id === me.heroId);
-      const useSkill = !me.skillUsed && skill.timing === 'night';
-      const targets = me.heroId === 'guan' ? [me.id] : ranked.slice(0,skill.type === 'twoOthers' ? 2 : 1);
+      const useSkill = !me.skillUsed && skill.timing === 'night' && (me.heroId!=='xun'||ranked.length>=3);
+      const targets = me.heroId === 'guan' ? [me.id] : ranked.slice(0,skill.type==='threeOthers'?3:skill.type === 'twoOthers' ? 2 : 1);
       send('night',{useSkill,targets});
     } else if (v.phase === 'discussion') {
       if(!isolated&&process.argv.includes('isolate')){
@@ -157,6 +157,7 @@ function play(index) {
           send('card',{ids:ranked.slice(0,me.card.info[2])});
         if(!me.skillUsed && me.heroId==='zhou'){send('skill',{targets:ranked.slice(0,2)});continue;}
         if (!me.skillUsed && me.heroId === 'lv' && (v.day > 1 || mission === 'duel'||mission==='hulao')) send('skill',{targets:[target]});
+        if(!me.skillUsed&&me.heroId==='huang')send('skill',{targets:[target]});
         if (!me.skillUsed && me.heroId === 'cao') send('skill');
         // Freeze a copy before speaking. Start both ballots at exactly the same RNG position.
         const silent = structuredClone(room);
