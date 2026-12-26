@@ -86,6 +86,7 @@ function play(index) {
   const send = (type, data={}) => game.action(room,auth,{type,...data});
   const view = () => game.serialize(room,auth);
   send('practiceSettings',{difficulty,mission});
+  if(process.argv.includes('storm'))send('events',{mode:'storm'});
   if(mode.includes('+'))send('lineup',{mode:'custom',ids:mode.split('+')});
   if(mode==='random'||mode==='draft')send('lineup',{mode});
   if(mode==='all'){
@@ -163,6 +164,11 @@ function play(index) {
     assert.equal(game.tick(room),true,'timer ' + index + ' ' + v.phase);
   }
   const end = view();
+  if(process.argv.includes('storm')){
+   assert(end.omens.length<=2);assert.equal(new Set(end.omens.map(e=>e.key)).size,end.omens.length);
+   stats.events??={};
+   for(const e of end.omens)stats.events[e.key]=(stats.events[e.key]||0)+1;
+  }
   for(const v of end.voteHistory){
     const lines=room.councilHistory.find(d=>d.day===v.day)?.lines||[];
     for(const l of lines.filter(l=>l.intent==='pact'&&l.actor!==owner.id)){

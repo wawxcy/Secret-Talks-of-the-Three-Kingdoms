@@ -160,6 +160,12 @@ function shortenIfCollected(room) {
   if (deadline > room.phaseStartedAt) room.phaseStartedAt = Math.min(room.phaseStartedAt, deadline - durationOf(room) * 1000);
 }
 function durationOf(room) {
+ const normal=baseDuration(room);
+ if(room.weather?.key==='urgent'&&room.phase==='discussion')return Math.ceil(normal*2/3);
+ if(room.weather?.key==='fast'&&['rescue','balance','diaochan'].includes(room.phase))return Math.ceil(normal/2);
+ return normal;
+}
+function baseDuration(room) {
   const standard = room.durations?.[room.phase] ?? DURATIONS[room.phase] ?? 0;
   if (!room.auto) return standard;
   if (['bequest','balance'].includes(room.phase) && specialActor(room)?.simulated) return 3;
@@ -197,7 +203,7 @@ function tick(room) {
 
 // Only game state travels backwards. Storage revisions, invitation and request receipts survive undo.
 const SNAPSHOT_FIELDS = [
-  'scheme','chat','muted','draft','lineup','intrigue','legacyWindow','extraEvents',
+  'weather','omens','scheme','chat','muted','draft','lineup','intrigue','legacyWindow','extraEvents',
   'councilHistory',
   'phase', 'phaseStartedAt', 'timerPausedAt', 'timerPausedMs', 'day', 'gameNo', 'players',
   'logs', 'night', 'council', 'lastVote', 'voteHistory', 'declarations', 'nightHistory', 'winner', 'rulesVersion', 'dealId', 'botMemory'
@@ -221,6 +227,7 @@ function undo(room) {
   log(room, '主持人撤销了上一步，请以当前战况为准。');
 }
 function clearRound(room) {
+  room.weather=null;room.omens=[];
   room.scheme=null;
   room.draft=null;
   room.intrigue = null;
@@ -453,10 +460,43 @@ function deal(room,heroes){
   room.dealId = room.stepId;
   log(room, `第 ${room.gameNo} 局身份已发放。请私下看牌，${room.auto ? '全员确认后自动开启第一夜' : '等主持人开启第一夜'}。`);
 }
+const WEATHER={
+ fog:['大雾弥漫','首投只公布计数，次日或终局揭晓明细。'],
+ urgent:['军情告急','本日军议限时缩短三分之一。'],
+ candle:['秉烛夜谈','每席多一次发言机会。'],
+ discipline:['军纪严明','日结时专列首投承诺与履约情况。'],
+ league:['群雄会盟','每席今天可发起两次盟约。'],
+ rumor:['营中流言','旧日原话重现，邀众人评议。'],
+ fast:['兵贵神速','离间、制衡与共患难窗口减半。'],
+ drums:['战鼓齐鸣','同票自辩额外增加一轮。']
+};
+function eventsConfig(room,mode,keys){
+ ensure(room.phase==='lobby'&&['classic','storm','custom'].includes(mode),'请在准备阶段选择玩法');
+ const pool=mode==='custom'?keys:mode==='classic'?[]:Object.keys(WEATHER);
+ ensure(Array.isArray(pool)&&pool.length<=8&&(mode!=='custom'||pool.length)&&new Set(pool).size===pool.length&&pool.every(k=>typeof k==='string'&&Object.hasOwn(WEATHER,k)),'请选择不同的有效事件');
+ room.events={mode,keys:[...pool]};room.history=[];
+ for(const p of room.players)if(!p.simulated)p.lobbyReady=false;
+}
+function drawWeather(room){
+ room.weather=null;
+ if(!room.events?.keys?.length||room.mission||room.omens.length>=2)return;
+ const lines=(room.councilHistory||[]).flatMap(d=>d.lines).filter(l=>l.kind==='discussion'&&l.text);
+ const keys=room.events.keys.filter(k=>!room.omens.some(e=>e.key===k)&&(k!=='rumor'||lines.length));
+ if(!keys.length)return;
+ const key=keys[randomInt(keys.length)],e={key,day:room.day};
+ if(key==='rumor'){
+  const l=lines[randomInt(lines.length)];e.quote={actor:l.actor,text:l.text,day:l.day};
+ }
+ room.weather=e;room.omens.push(e);
+ log(room,'战场风云 · '+WEATHER[key][0]+'。'+WEATHER[key][1]);
+}
+const turnLimit=room=>room.weather?.key==='candle'?4:3;
+const treatyLimit=room=>room.weather?.key==='league'?2:1;
 function beginNight(room) {
   room.scheme=null;
   rememberCouncil(room);
   room.day++;
+  drawWeather(room);
   room.night = {skills: {}, ready: {}, attack: null, attackRevision: 0};
   room.council = {
     doubleVoter: null, doubleId: null, duel: null, duelId: null,
@@ -622,7 +662,10 @@ function resolveNight(room, {saveNight = true} = {}) {
 // History stores completed earlier days, while lastVote remains the one mutable current record.
 // This avoids diverging copies after JSON round trips, including a save while Liu Bei is deciding.
 function voteHistory(room) {
-  return room.lastVote ? [...(room.voteHistory || []), room.lastVote] : [];
+  if(!room.lastVote)return [];
+  const v=room.lastVote;
+  const concealed=room.weather?.key==='fog'&&room.day===v.day&&room.phase!=='ended';
+  return [...(room.voteHistory||[]),concealed?{...v,fog:true,ballots:[],forced:[],diaochan:null,swap:null,pacts:[]}:v];
 }
 // Only compare a claim with the corresponding day's evidence once the game ends.
 function recap(room, votes) {
@@ -687,7 +730,7 @@ function useDiscord(room, targets, counts) {
   const hit = !!target && target === votes[second.id];
   if (hit) counts[target]--;
   const result = hit ? `同投 ${getPlayer(room, target).name}，该人减一票` : '未同投一人，票数不变';
-  log(room, `貂蝉发动「离间」，${first.name} 与 ${second.name} ${result}。`);
+  log(room, room.weather?.key==='fog'?'貂蝉发动「离间」，票向待大雾消散后公布。':`貂蝉发动「离间」，${first.name} 与 ${second.name} ${result}。`);
   return {targets, hit, target: hit ? target : null};
 }
 function startDefense(room, speaker) {
@@ -700,6 +743,9 @@ function advanceDefense(room) {
   const council = room.council;
   const next = council.tied[council.tied.indexOf(council.speaker) + 1];
   if (next) return startDefense(room, next);
+  if(room.weather?.key==='drums'&&!council.encore){
+    council.encore=true;log(room,'战鼓齐鸣，再辩一轮。');return startDefense(room,council.tied[0]);
+  }
   council.speaker = null;
   council.votes = {};
   council.doubleVoter = null;
@@ -877,7 +923,7 @@ function floorSeat(room){
  if(!room.options?.ordered||room.phase!=='discussion')return null;
  const list=living(room);
  const elapsed=(room.timerPausedAt||Date.now())-room.phaseStartedAt-room.timerPausedMs;
- return list[Math.min(list.length-1,Math.floor(Math.max(0,elapsed)*list.length/(room.options.talk*1000)))]?.id;
+ return list[Math.min(list.length-1,Math.floor(Math.max(0,elapsed)*list.length/(durationOf(room)*1000)))]?.id;
 }
 function presence(room,auth){
  if(!room.options||room.practice)return false;
@@ -1762,7 +1808,7 @@ function initiative(room,bots){
 function propose(room,player,{kind,peer,target},internal=false){
  ensure(room.phase==='discussion'&&player.alive&&(!player.simulated||internal)&&typeof kind==='string'&&Object.hasOwn(TREATIES,kind),'仅军议时可提议');
  const c=room.council, list=c.pacts??=[];
- ensure(!list.some(x=>x.actor===player.id)&&turnsUsed(c.speeches,player.id)<3,'每日可提议一次，需保留发言次数');
+ ensure(list.filter(x=>x.actor===player.id).length<treatyLimit(room)&&turnsUsed(c.speeches,player.id)<turnLimit(room),'提议需保留发言次数和盟约名额');
  const person=getPlayer(room,target),single=kind==='vouch',partner=single?null:getPlayer(room,peer);
  ensure(person.alive&&person!==player&&(single||partner.alive&&partner!==person&&partner!==player),'请指定不同的存活武将');
  const positive=kind==='joint'||kind==='turn';
@@ -1824,7 +1870,7 @@ function interrogate(room,p,{target,key}){
  const called=getPlayer(room,target),lines=room.council.speeches;
  ensure(called.alive&&called!==p,'请选择其他存活者');
  const q=questionsFor(room,target).find(x=>x.key===key);
- ensure(q&&turnsUsed(lines,p.id)<3&&!lines.some(s=>s.actor===p.id&&s.intent==='interrogate'&&s.target===target&&s.position===key),'问题已失效、重复或发言次数已用完');
+ ensure(q&&turnsUsed(lines,p.id)<turnLimit(room)&&!lines.some(s=>s.actor===p.id&&s.intent==='interrogate'&&s.target===target&&s.position===key),'问题已失效、重复或发言次数已用完');
  const root={id:uid(),day:room.day,kind:'discussion',actor:p.id,intent:'interrogate',target,position:key,stance:0,text:heroTitle(room,target)+'，'+q.text};
  lines.push(root);
  if(!called.simulated||!room.smartBots)return;
@@ -1852,7 +1898,7 @@ function debate(room,player,{id,move}){
  ensure(root && root.actor!==player.id && getPlayer(room,root.actor).alive,'请选择另一名存活者的发言');
  ensure(typeof move==='string'&&Object.hasOwn(prompts,move),'未知辩论方式');
  const prior=lines.filter(l=>l.topic===id && l.intent==='debate');
- ensure(prior.length<3 && turnsUsed(lines,player.id)<3,'每个议题和个人均限三次');
+ ensure(prior.length<3 && turnsUsed(lines,player.id)<turnLimit(room),'每个议题和个人均限三次');
  ensure(!prior.some(l=>l.actor===player.id && l.position===move),'本轮已表达过这项意见');
  const round=prior.length+1,[text,stance]=prompts[move];
  const turn={id:uid(),kind:'discussion',intent:'debate',position:move,day:room.day,actor:player.id,target:root.actor,topic:id,round,stance,text:heroTitle(room,root.actor)+'，'+text};
@@ -1874,7 +1920,7 @@ function confront(room,player,{ref,mode}){
   const questions={why:'当时有何依据？',counter:'这条线索还说服不了我，请给出旁证。',accept:'我暂时接受你的解释。',accuse:'我怀疑你的立场，请当众回应。'};
   ensure(typeof mode==='string' && Object.hasOwn(questions,mode),'请选择对质方式');
   const lines=room.council.speeches;
-  ensure(turnsUsed(lines,player.id)<3,'今天已发言三次');
+  ensure(turnsUsed(lines,player.id)<turnLimit(room),'今天已用完发言次数（三次或事件额外一次）');
   const fact=publicEvidence(room,ref);
   const actor=getPlayer(room,fact.actor);
   ensure(actor.alive && actor!==player,'只能与另一名存活武将对质');
@@ -1913,7 +1959,7 @@ function confront(room,player,{ref,mode}){
 function speak(room, player, {intent, target}) {
   ensure(room.phase === 'discussion' && player.alive && !player.simulated, '存活玩家可在白天军议发言');
   const speeches = room.council.speeches ??= [];
-  ensure(turnsUsed(speeches, player.id) < 3, '今天已发言三次');
+  ensure(turnsUsed(speeches, player.id) < turnLimit(room), '今天已用完发言次数（三次或事件额外一次）');
   const self = intent === 'defend';
   const person = self ? player : getPlayer(room, target);
   ensure(person.alive && (self || person.id !== player.id), '请选择其他存活武将');
@@ -1947,7 +1993,7 @@ function questionBot(room, player, speechId, move = 'ask') {
   const bot = getPlayer(room,speech.actor);
   ensure(bot.alive && bot.simulated && speech.target, '请选择在席演示武将');
   const turns = speeches.filter(s=>s.askedBy===player.id);
-  ensure(turnsUsed(speeches, player.id) < 3,'今天已发言三次');
+  ensure(turnsUsed(speeches, player.id) < turnLimit(room),'今天已用完发言次数（三次或事件额外一次）');
   ensure(!turns.some(s => s.actor === bot.id && (s.move || 'ask') === move), '同一武将每种问法每天仅一次');
   const target = getPlayer(room, speech.target);
   const name = heroTitle(room, target.id);
@@ -2537,6 +2583,9 @@ function performAction(room, auth, data) {
       requireHost();
       fillBots(room);
       break;
+    case 'events':
+      if(room.auto)requireOwner();else requireHost();
+      return eventsConfig(room,data.mode,data.keys);
     case 'configure':
       if(room.auto)requireOwner();else requireHost();
       return meetingSettings(room,data.options);
@@ -2686,7 +2735,9 @@ function serialize(room, auth) {
     gameNo: room.gameNo, dealId: room.dealId ?? null, phase: room.phase, phaseName:room.phase==='revote' && room.lastVote?.balance ? '制衡加投' : PHASES[room.phase], day: room.day, stepId: currentStep(room),
     phaseStartedAt: room.phaseStartedAt, timerPausedAt: room.timerPausedAt, timerPausedMs: room.timerPausedMs || 0,
     duration: durationOf(room),
-    players, heroes: heroesOf(room).map(h=>({...h,style:TEMPER[h.id].style})), logs: room.logs.slice(-120), lastVote: room.lastVote,
+    players, heroes: heroesOf(room).map(h=>({...h,style:TEMPER[h.id].style})), logs: room.logs.slice(-120), lastVote: votes.at(-1)||null,
+    events:room.events||{mode:'classic',keys:[]},weather:room.weather,omens:room.omens||[],turnLimit:turnLimit(room),treatyLimit:treatyLimit(room),
+    eventList:lobby||room.weather||ended?WEATHER:undefined,
     voteHistory: votes, winner: room.winner, declarations: room.declarations || [],
     pastCouncils: (room.councilHistory || []).map(h => ({day:h.day, lines:h.lines.map(publicSpeech),
       conflicts:h.evidence.filter(e => e.broken).map(e => ({actor:e.actor, fact:e.fact}))})),

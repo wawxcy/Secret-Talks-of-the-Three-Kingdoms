@@ -1012,15 +1012,15 @@ function treaties(){
  const entries=pacts.map(x=>'<div class="parchment '+x.status+'"><b>'+esc(heroName(x.actor))+'</b>'+(x.peer?' 邀 '+esc(heroName(x.peer)):'')+' · '+treatyNames[x.kind].split(' · ')[0]+' · '+esc(heroName(x.target))+
  (can&&x.status==='pending'&&x.peer===me?'<div class="moves"><button class="ask" data-action="seal" data-id="'+esc(x.id)+'">应允</button><button class="ask" data-action="refuse" data-id="'+esc(x.id)+'">婉拒</button></div>':' <b>'+({sealed:'已立约',refused:'谢绝',pending:'待答复'})[x.status]+'</b>')+'</div>').join('');
  const ids=alive().map(p=>p.id).filter(id=>id!==me);
- const form=can&&myTurns().length<3&&!pacts.some(x=>x.actor===me)?'<div class="pact-form"><select aria-label="提议" data-field="pactKind">'+Object.entries(treatyNames).map(([k,v])=>'<option value="'+k+'" '+(k===kind?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
+ const form=can&&myTurns().length<(state.turnLimit||3)&&pacts.filter(x=>x.actor===me).length<(state.treatyLimit||1)?'<div class="pact-form"><select aria-label="提议" data-field="pactKind">'+Object.entries(treatyNames).map(([k,v])=>'<option value="'+k+'" '+(k===kind?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
  (kind==='vouch'?'':'<select aria-label="邀请谁" data-field="pactPeer">'+optionList(ids,f.pactPeer,'邀请谁')+'</select>')+
- '<select aria-label="针对谁" data-field="pactTarget">'+optionList(ids,f.pactTarget,'针对谁')+'</select><button class="secondary" data-action="propose">公开提议</button></div><small>每日一约，占一次发言。应允免费，首投可反悔，锁票后核对。</small>':'';
+ '<select aria-label="针对谁" data-field="pactTarget">'+optionList(ids,f.pactTarget,'针对谁')+'</select><button class="secondary" data-action="propose">公开提议</button></div><small>每次提议占一次发言。应允免费，首投可反悔，锁票后核对。</small>':'';
  return entries||form?'<section class="panel diplomacy"><div class="panel-head"><h2>合纵连横</h2><span class="tag">公开盟约</span></div>'+entries+form+'</section>':'';
 }
 function speakPanel() {
   if (state.phase !== 'discussion' || !state.you || !person(state.you.id)?.alive) return '';
   const turns = myTurns();
-  if (turns.length >= 3) return '<p class="notice">今日三次发言已用完，可在帐前议事回看各席回应。</p>';
+  if (turns.length >= (state.turnLimit||3)) return '<p class="notice">今日发言已用完，可在帐前议事回看各席回应。</p>';
   const f = currentForm();
   const intent = f.intent || 'accuse';
   const conflict = id => (state.pastCouncils || []).flatMap(h => h.conflicts).reverse().find(c => c.actor === id);
@@ -1031,8 +1031,8 @@ function speakPanel() {
   const valid = intent === 'defend' || ids.includes(target);
   const used = turns.some(t => t.intent === intent && t.target === target);
   const hint = intent === 'expose' ? (!ids.length ? '暂无可核实的改票记录。' : conflict(target)?.fact || '选择改票武将，引用当日首投。')
-    : intent === 'rally' ? '公开宣布首投意向，开票后可核对。' : '回应与主动发言共用每日三次机会。';
-  return `<section class="panel statement"><div class="panel-head"><h2>我要发言</h2><span class="tag">今日余 ${3-turns.length} 次</span></div>
+    : intent === 'rally' ? '公开宣布首投意向，开票后可核对。' : '回应与主动发言共用当日次数。';
+  return `<section class="panel statement"><div class="panel-head"><h2>我要发言</h2><span class="tag">今日余 ${(state.turnLimit||3)-turns.length} 次</span></div>
     <div class="statement-fields"><select data-field="intent" aria-label="发言方式">
     ${Object.entries(intentions).map(([key,label]) => `<option value="${key}" ${key === intent ? 'selected' : ''}>${label}</option>`).join('')}</select>
     ${intent === 'defend' ? '<span class="gold">为自己辩解</span>' : `<select data-field="speakTarget" aria-label="向谁发言">${optionList(ids,target,'选择武将')}</select>`}
@@ -1043,11 +1043,11 @@ function askButton(s) {
   if (!person(s?.actor)?.simulated) return '';
   if (!s?.target || state.phase !== 'discussion' || !state.smartBots || !state.auto || state.timerPausedAt || !person(state.you?.id)?.alive) return '';
   const turns = myTurns();
-  if (turns.length>=3) return '';
+  if (turns.length>=(state.turnLimit||3)) return '';
   const actions = Object.entries(moves).filter(([k])=>!(s.replyTo && k==='ask') &&
     !turns.some(t=>t.actor===s.actor && (t.move||'ask')===k));
   if(!actions.length) return '';
-  return `<div class="moves">${actions.map(([k,label])=>`<button class="ask" data-action="question" data-move="${k}" data-id="${esc(s.id)}" aria-label="${label} · ${esc(heroName(s.actor))}">${label}</button>`).join('')}<small>余 ${3-turns.length} 次</small></div>`;
+  return `<div class="moves">${actions.map(([k,label])=>`<button class="ask" data-action="question" data-move="${k}" data-id="${esc(s.id)}" aria-label="${label} · ${esc(heroName(s.actor))}">${label}</button>`).join('')}<small>余 ${(state.turnLimit||3)-turns.length} 次</small></div>`;
 }
 function floorView() {
   const c = state.council;
@@ -1156,7 +1156,7 @@ function savedLines(change){
   return ids;
 }
 function citeButton(kind,id,day,actor){
-  if(!state.you || state.phase!=='discussion' || state.timerPausedAt || !person(state.you.id)?.alive || !person(actor)?.alive || actor===state.you.id || myTurns().length>=3)return '';
+  if(!state.you || state.phase!=='discussion' || state.timerPausedAt || !person(state.you.id)?.alive || !person(actor)?.alive || actor===state.you.id || myTurns().length>=(state.turnLimit||3))return '';
   return '<button class="pin-line cite-open" data-action="cite-open" data-kind="'+kind+'" data-id="'+esc(id)+'" data-day="'+day+'" data-actor="'+esc(actor)+'">引用对质</button>';
 }
 function pinButton(s){
@@ -1177,6 +1177,7 @@ function promiseState(order){
   }
   if(!v)return '待开票';
   if(v.forced?.includes(order.actor) || (v.duel && order.target && !v.duel.includes(order.target)))return '免评';
+  if(v.fog)return '雾中待揭';
   return v.ballots.find(b=>b.voter===order.actor)?.originalTarget===order.target?'履约':'改投';
 }
 function relations(focus){
@@ -1260,7 +1261,7 @@ function forum(s,list){
     const root=list.find(l=>l.id===s.topic);
     return '<small class="debate-link">第 '+s.round+' 轮 · 论'+esc(heroName(root?.actor))+'所言「'+esc(root?.text.slice(0,28))+'…」</small>';
   }
-  if(state.phase!=='discussion'||!person(state.you?.id)?.alive||s.actor===state.you.id||!person(s.actor)?.alive||myTurns().length>=3)return '';
+  if(state.phase!=='discussion'||!person(state.you?.id)?.alive||s.actor===state.you.id||!person(s.actor)?.alive||myTurns().length>=(state.turnLimit||3))return '';
   const prior=list.filter(l=>l.topic===s.id&&l.intent==='debate');
   if(prior.length>=3)return '<small>三轮已毕</small>';
   return '<div class="moves"><small>舌战 · '+(prior.length+1)+'</small>'+Object.entries({back:'声援',press:'逼问票向',audit:'请人核票',proof:'要求举证',bond:'请求担保',withdraw:'撤回支持',silent:'暂不表态'}).filter(([k])=>!prior.some(l=>l.actor===state.you.id&&l.position===k)).map(([k,label])=>'<button class="ask" data-action="debate" data-id="'+esc(s.id)+'" data-move="'+k+'">'+label+'</button>').join('')+'</div>';
@@ -1288,7 +1289,7 @@ function coachBanner() {
     lobby: isHost() ? '补足或等待八席全部准备后，点击右侧「发放身份」开局。' : '点击「我已准备」即可发牌；若要调整 AI 难度，可在大厅切换演示席策略。',
     reading: isHost() ? '等各位玩家私下看完密令后，点击「开始首夜」进入第 1 夜。' : '轻触火漆密函查看你的武将与阵营；记清后点击「我已读完，收起密令」。',
     night: isHost() ? '等待全员确认个人行动且团队选择就绪后，结算夜间进入白天。' : '先拆封密函确认今晚个人行动（夜间将可选发动技能）；若有团队选择也请在密函内完成。',
-    discussion: state.smartBots && state.auto ? '每天可以公开发言三次。先追问依据，再问他想投谁。质疑或支持也会影响旁人的判断。' : '结合昨夜出局和军令状寻找内应。曹操和吕布可以在军议时发动技能。',
+    discussion: state.smartBots && state.auto ? '查看发言栏今日剩余次数。先追问依据，再问他想投谁。质疑或支持也会影响旁人的判断。' : '结合昨夜出局和军令状寻找内应。曹操和吕布可以在军议时发动技能。',
     voting: '在「你的行动」中提交你的放逐票或弃票，锁票前随时可改票。',
     revote: '加投仅限投给指定候选人或弃票，曹操双票与貂蝉离间不再触发。',
     diaochan: '首投已锁定，正在等待貂蝉决定是否发动「离间」减票。',
@@ -2111,13 +2112,13 @@ function votingResult() {
   const changed = adjustment();
   const secondVotes = new Map(runoff?.ballots.map(ballot => [ballot.voter, ballot.finalTarget]));
   const isRevealing = !!revealTallyId && current && state.council?.tallyId === revealTallyId && !reviewing && !reducedMotion?.matches;
-  const rows = vote.ballots.map((ballot, idx) => {
+  const rows = (vote.fog&&runoff?runoff.ballots.map(b=>({voter:b.voter})):vote.ballots).map((ballot, idx) => {
     const voter = person(ballot.voter);
     const target = vote.swap ? ballot.originalTarget : ballot.finalTarget;
     const weight = ballot.weight === 2 ? `<span class="ledger-weight">${ballot.finalTarget ? '挟令 ×2' : '挟令未计票'}</span>` : '';
     return `<tr style="--row:${idx}">
       <th scope="row">${heroName(ballot.voter)}<small>${esc(voter?.name)}</small></th>
-      <td>${choice(target, vote.forced?.includes(ballot.voter))}${vote.swap ? '' : weight}</td>
+      <td>${vote.fog?'暂隐':choice(target, vote.forced?.includes(ballot.voter))}${vote.swap ? '' : weight}</td>
       ${vote.swap ? `<td class="${target !== ballot.finalTarget ? 'changed' : ''}">${choice(ballot.finalTarget)}${weight}</td>` : ''}
       ${runoff ? `<td>${choice(secondVotes.get(ballot.voter), runoff.forced?.includes(ballot.voter))}</td>` : ''}
     </tr>`;
@@ -2136,7 +2137,7 @@ function votingResult() {
     <div class="ledger-result-bar"><p class="ledger-result">${outcome()}</p>${replayLiu}${vote.executed ? '<span class="exile-seal">放逐</span>' : ''}</div>
     ${vote.executed?'<div class="farewell">'+expression(person(vote.executed).heroId,false)+'<div><b>'+heroName(vote.executed)+' · '+(person(vote.executed).faction==='spy'?'内应':'盟军')+'</b><p>'+esc([...((state.pastCouncils||[]).find(h=>h.day===vote.day)?.lines|| (state.day===vote.day?state.council?.speeches||[]:[]))].reverse().find(s=>s.actor===vote.executed)?.text||'此席未留发言。')+'</p><small>当日最后发言</small></div></div>':''}
     ${isRevealing?'<div class="tally-track">'+vote.ballots.map((b,i)=>'<span style="--n:'+i+'">'+(b.finalTarget?heroName(b.finalTarget)+' +'+b.weight:'弃票')+'</span>').join('')+'</div>':''}
-    ${totals(vote, '首投')}
+    ${vote.fog?'<p>大雾弥漫 · 首投明细次日揭晓</p>':''}${totals(vote, '首投')}
     ${(vote.pacts||[]).map(r=>'<p class="parchment '+(r.broken?'broken':'')+'">'+esc(r.fact)+'</p>').join('')}
     ${changed ? `<div class="ledger-adjustment"><span>${changed}</span>${replayDiao}</div>` : ''}
     ${runoff ? totals(runoff, '加投') : ''}
@@ -2348,7 +2349,7 @@ function renderGame() {
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
     ${result}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
-    <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel():''}${main}</div>
+    <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
   if(state.options?.ordered&&phase==='discussion'){
     const id=state.council?.floor;
@@ -2577,6 +2578,7 @@ document.addEventListener('click', async event => {
     case 'mission':
       return send({type:'practiceSettings', difficulty:type === 'level' ? b.dataset.id : state.training.difficulty,
         mission:type === 'mission' ? b.dataset.id : state.training.mission});
+    case 'events':return send({type,mode:b.dataset.mode,keys:Array.from(document.querySelectorAll('.omen-pool input:checked'),e=>e.value)},'已调整玩法');
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
     case 'answerScheme':return send({type,id:b.dataset.id,accept:b.dataset.answer==='yes'});
     case 'question': return send({type:'question',speechId:b.dataset.id,move:b.dataset.move},'对方已回应，详见帐前议事');
@@ -2761,7 +2763,7 @@ function pointSeat(id){
  const add=(k,label)=>options.push('<button class="secondary" data-pick="'+k+'">'+label+'</button>');
  for(const [k,label] of Object.entries({voteTarget:'选为投票目标',target1:'技能 · 第一目标',target2:'技能 · 第二目标',attackTarget:'夜袭目标',orderTarget:'军令状点名'}))if(legal(k))add(k,label);
  if(!me&&state.phase==='discussion'){
-   if(state.council.questions?.[id]?.length&&seat.alive&&myTurns().length<3)add('interrogate','当面质询');
+   if(state.council.questions?.[id]?.length&&seat.alive&&myTurns().length<(state.turnLimit||3))add('interrogate','当面质询');
    if(field('intent')){add('accuse','质疑');add('protect','声援')}
    if(field('pactKind')){add('vouch','担保');add('ally','邀约结盟')}
  }
@@ -2934,4 +2936,22 @@ function schemePanel(a,p){
   }else if(!q)s='本日没有约定。';
  }
  return '<div class="scheme"><b>'+(peer?'帷幕密谋 · '+name(peer.id):'孤狼残局')+'</b>'+s+'</div>';
+}
+
+function weatherSettings(){
+ if(!state.eventList||state.training?.mission)return '';
+ const mode=state.events.mode,keys=state.events.keys;
+ const options=Object.entries(state.eventList).map(([key,[name,text]])=>'<label><input type="checkbox" value="'+key+'" '+(keys.includes(key)?'checked':'')+'> '+name+'<small>'+text+'</small></label>').join('');
+ return '<section class="panel weather-setup"><h3>战场风云 · '+({classic:'经典模式',storm:'风云模式',custom:'自定义'})[mode]+'</h3><p class="tiny">每局最多两次，不重复。单人挑战沿用原关卡规则。</p>'+
+ (isHost()||isOwner()?'<div class="button-row"><button data-action="events" data-mode="classic">经典模式</button><button data-action="events" data-mode="storm">风云模式</button></div><details class="omen-pool"><summary>自选事件</summary>'+options+'<button data-action="events" data-mode="custom">应用所选</button></details>':keys.map(k=>state.eventList[k][0]).join(' · '))+'</section>';
+}
+function weatherCard(){
+ if(!state.eventList||!state.weather&&!state.omens?.length)return '';
+ const entries=state.phase==='ended'?state.omens:state.weather?[state.weather]:[];
+ return entries.map(e=>{
+  const [title,rule]=state.eventList[e.key];
+  const audit=e.key==='discipline'&&state.voteHistory.some(v=>v.day===e.day)?state.declarations.filter(d=>d.day===e.day&&['vote','abstain'].includes(d.kind)).map(d=>esc(heroName(d.actor))+' · '+promiseState(d)).join('　')||'当日无人承诺首投。':'';
+  return '<section class="omen"><small>第 '+e.day+' 日 · 风云令</small><h3>'+title+'</h3>'+rule+
+    (e.quote?'<p>第 '+e.quote.day+' 日 · '+esc(heroName(e.quote.actor))+'「'+esc(e.quote.text)+'」</p>':'')+(audit?'<p>'+audit+'</p>':'')+'</section>';
+ }).join('');
 }

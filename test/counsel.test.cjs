@@ -80,3 +80,38 @@ test('陪练考虑风险，允许反提和拒绝',()=>{
  send(6,'focus');assert(r.scheme.counter);reply(6,true);assert.equal(g.spyPlan(r,p[7]).mode,'wait');
 });
 test('借刀杀人需吕布尚未发动且指定他人',()=>{const {p,send}=plot();p.find(x=>x.heroId==='lv').skillUsed=true;assert.throws(()=>send(6,'duel'))});
+
+test('事件默认关闭，自选拒绝空项和重复项',()=>{
+ const r=g.createRoom();assert.throws(()=>g.eventsConfig(r,'custom',[]));assert.throws(()=>g.eventsConfig(r,'custom',['fog','fog']));
+ assert.throws(()=>g.eventsConfig(r,'custom',['fake']));g.eventsConfig(r,'classic');g.drawWeather(r);assert.equal(r.weather,null);
+});
+test('同一局最多两次，事件不重复',()=>{
+ const r=g.createRoom();g.eventsConfig(r,'storm');r.omens=[];for(let i=1;i<9;i++){r.day=i;g.drawWeather(r)}
+ assert.equal(r.omens.length,2);assert.notEqual(r.omens[0].key,r.omens[1].key);
+});
+test('流言只能引用完整的历史原话',()=>{
+ const r=g.createRoom();r.omens=[];g.eventsConfig(r,'custom',['rumor']);g.drawWeather(r);assert.equal(r.weather,null);
+ r.councilHistory=[{lines:[{actor:'A',text:'原言',day:1,kind:'discussion'}]}];g.drawWeather(r);assert.equal(r.weather.quote.text,'原言');
+});
+test('大雾封存实名和离间、盟约明细，跨日恢复',()=>{
+ const {r,p}=day();r.weather={key:'fog'};r.phase='day_result';r.lastVote={day:2,ballots:[{voter:p[0].id,finalTarget:p[3].id}],forced:[],diaochan:{targets:['测试密文']},pacts:[{id:'密约'}],counts:{[p[3].id]:1}};
+ const s=()=>g.serialize(r,{player:p[2]});
+ assert.equal(s().lastVote.ballots.length,0);assert.equal(s().voteHistory[0].counts[p[3].id],1);assert.doesNotMatch(JSON.stringify(s()),/测试密文|密约/);
+ r.day++;assert.equal(s().lastVote.ballots.length,1);
+});
+test('秉烛夜谈允许第四次，仍限制第五次',()=>{
+ const {r,p,ask}=day();r.weather={key:'candle'};for(let i=1;i<=4;i++)ask('night',p[i].id);assert.throws(()=>ask('night',p[5].id));
+});
+test('群雄会盟限两约',()=>{
+ const {r,p}=day();r.weather={key:'league'};const send=i=>g.action(r,{player:p[0]},{type:'propose',kind:'vouch',target:p[i].id});
+ send(1);send(2);assert.throws(()=>send(3));
+});
+test('急令和神速独立缩短本阶段时间',()=>{
+ const {r,p}=day();const sec=()=>g.serialize(r,{player:p[0]}).duration;
+ const t=sec();r.weather={key:'urgent'};assert.equal(sec(),Math.ceil(t*2/3));
+ r.phase='rescue';const u=sec();r.weather={key:'fast'};assert.equal(sec(),Math.ceil(u/2));
+});
+test('战鼓同票第二轮自辩后正常进入加投',()=>{
+ const {r,p}=day();r.auto=false;r.phase='defense';r.weather={key:'drums'};r.council.tied=[p[1].id,p[2].id];r.council.speaker=p[1].id;
+ for(let i=0;i<4;i++){assert.equal(r.phase,'defense');g.action(r,{host:true},{type:'next'})}assert.equal(r.phase,'revote');
+});
