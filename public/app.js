@@ -2003,7 +2003,7 @@ function afterAction(){
        const diff=prev===undefined?'':n===prev?'持平':n>prev?'↑'+(n-prev):'↓'+(prev-n);
        return name(id)+' '+n+' '+diff+' → '+end;
      });
-     return '<p>第 '+t.day+' 日'+(t.round==='revote'?'加投':'首投')+' · 选'+name(t.chosen)+(t.theory?'<br>候选 '+t.theory.count+' 组 · 首要推测 '+t.theory.pair.map(name).join('、'):'')+'<br>'+items.join('　')+'</p>';
+     return '<p>第 '+t.day+' 日'+(t.round==='revote'?'加投':'首投')+' · 选'+name(t.chosen)+(t.mind?'<br>'+esc(t.mind.name)+' · '+esc(t.mind.why):'')+(t.theory?'<br>候选 '+t.theory.count+' 组 · 首要推测 '+t.theory.pair.map(name).join('、'):'')+'<br>'+items.join('　')+'</p>';
    });
    if(!entries.length){
      for(const v of state.voteHistory){

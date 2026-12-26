@@ -1685,7 +1685,10 @@ function smartSpeeches(room) {
     let text;
     const previous=(record?.revote||record)?.ballots.find(b=>b.voter===bot.id)?.finalTarget;
     const old=previous&&getPlayer(room,previous);
-    if(!challenged&&old&&!old.alive&&old.faction==='ally'&&randomInt(100)<55){
+    const evidence=record?.pacts?.find(x=>x.actor===target&&x.broken);
+    if(!challenged&&evidence&&nature(bot,room.day).vigilance>=3){
+      text='第'+record.day+'日，'+evidence.fact+'。今日若再许诺，谁肯担保？';
+    }else if(!challenged&&old&&!old.alive&&old.faction==='ally'&&randomInt(100)<(nature(bot,room.day).trust*10+30)){
       text='昨天我错投了'+title(old.id)+'，这笔账我认。今天我想先核对'+n+'的说法。';
     }else if(!challenged&&old?.alive&&previous!==target&&scores.get(previous)<scores.get(target)-12){
       text='昨天我投了'+title(previous)+'，今天我改看'+n+'。请诸位把两人的票放在一起看。';
@@ -1710,6 +1713,9 @@ function smartSpeeches(room) {
       if(scores.get(defended)<0){
         say(bot,{target:defended,stance:-1,text:'我愿意先保'+title(defended)+'一轮。总要给人一个辩解的机会。'});continue;
       }
+    }
+    if(!text&&nature(bot,room.day).attack>=3&&randomInt(100)<42){
+      say(bot,{target,stance:1,text:'我暂押'+n+'。先别跟票，谁愿替他作保？我会把答复和首投放在一起看。',lure:true});continue;
     }
     if (!text && bot.heroId === 'cao') text = '今日我先点' + n + '。有意同投的，先说说各自的理由。';
     if (!text && bot.heroId === 'sima' && room.day >= 2) text = '眼下众说纷纭。今日该请' + n + '亮明立场了。';
@@ -2259,6 +2265,16 @@ function deductions(room,bot,prior,scores){
  }
  return {pair:rows[0].pair,count:rows.length};
 }
+function ruse(room,bot,pact){
+ const partner=bot.id===pact.peer?pact.actor:pact.peer;
+ if(!partner)return null;
+ const breach=voteHistory(room).flatMap(v=>v.pacts||[]).find(x=>x.actor===partner&&x.broken);
+ const t=nature(bot,room.day);
+ if(breach&&t.vigilance>=3)return {name:'将计就计',against:partner,why:breach.fact};
+ if(bot.faction==='spy'&&pact.peer===bot.id&&t.deceit>=3&&(living(room).length<=5||room.day>=2)&&pact.kind==='ally')
+   return {name:'假意结盟',against:pact.target,why:'先答应共保，再于首投转向'};
+ return null;
+}
 function smartVote(room, bot, options) {
   const pledge = room.phase === 'voting' && room.declarations.find(d => d.day === room.day && d.actor === bot.id && d.kind === 'vote');
   const statements = (room.council.speeches || []).map(s=>({...s,own:s.actor===bot.id}));
@@ -2286,6 +2302,7 @@ function smartVote(room, bot, options) {
     if (base.has(room.ownerId)) base.set(room.ownerId, base.get(room.ownerId) - (room.difficulty === 'easy' ? 7 : 3));
   }
   const scores = personalScores(bot.heroId,base,statements,pledge?.target);
+  let mind;
   const trait=nature(bot,room.day);
   // Count each public voice once. Never override a known side or a decisive private report.
   const heard=new Set();
@@ -2297,6 +2314,14 @@ function smartVote(room, bot, options) {
     const reaction=s.target===bot.id ? (s.stance>0?trait.attack-2:1-trait.trust)
       : (base.get(s.actor)||0)>12 ? 2-trait.vigilance : trait.trust-3;
     scores.set(id,scores.get(id)+reaction*(s.target===bot.id?1:s.stance));
+  }
+  const probe=room.council.speeches.find(s=>s.actor===bot.id&&s.lure);
+  if(probe){
+    const responses=statements.filter(s=>s.actor!==bot.id&&s.target===probe.target&&s.stance<0&&scores.has(s.actor));
+    for(const id of new Set(responses.map(s=>s.actor))){
+      if(Math.abs(base.get(id))<90)scores.set(id,scores.get(id)+(base.get(probe.target)>12?7:-2));
+    }
+    if(responses.length)mind={name:'诱导暴露',why:'试探后有其他席位出面作保'};
   }
   const plan=spyPlan(room,bot);
   if(plan && scores.has(plan.target)){
@@ -2311,6 +2336,12 @@ function smartVote(room, bot, options) {
   if(room.phase==='voting')for(const pact of room.council.pacts||[]){
     if(pact.status!=='sealed'||(pact.peer!==bot.id&&pact.actor!==bot.id)||!scores.has(pact.target)||Math.abs(base.get(pact.target))>=90)continue;
     const sign=['joint','turn'].includes(pact.kind)?1:-1;
+    const trick=ruse(room,bot,pact);
+    if(trick&&scores.has(trick.against)&&Math.abs(base.get(trick.against))<90){
+      mind=trick;
+      scores.set(trick.against,scores.get(trick.against)+(trick.name==='将计就计'?16:32));
+      continue;
+    }
     const past=voteHistory(room).flatMap(v=>v.pacts||[]);
     const partner=pact.actor===bot.id?pact.peer:pact.actor;
     const unreliable=past.some(r=>partner&&r.actor===partner&&r.broken);
@@ -2334,6 +2365,7 @@ function smartVote(room, bot, options) {
   const chosen=tied[randomInt(tied.length)];
   // Private until recap. Store one compact assessment per voting seat and round.
   (room.council.review??=[]).push({day:room.day,actor:bot.id,round:room.phase,chosen,plan:plan?.mode,
+    mind:mind||(plan?.mode==='sacrifice'?{name:'弃车保帅',why:plan.agreed?'依照密谋执行':'同伴受压，考虑切割'}:undefined),
     focus:plan?.target,theory,assess:[...prior].map(([id,n])=>[id,n,scores.get(id)])});
   return chosen;
 }

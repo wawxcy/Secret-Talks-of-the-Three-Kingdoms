@@ -24,3 +24,13 @@ test('性情终局披露且重连不变',()=>{
  for(const p of r.players)assert.deepEqual(g.nature(p),g.nature(JSON.parse(JSON.stringify(p))));
  r.phase='ended';r.winner='ally';assert.equal(see().players.filter(p=>p.pace).length,7);
 });
+
+for(const [label,day,side,expected] of [['首日',1,'spy',false],['残局',2,'spy',true],['盟军',2,'ally',false]])test('共保反向试探 '+label,()=>{
+ const {r,p}=table();r.day=day;Object.assign(p[1],{heroId:'sima',faction:side,tempo:0});
+ assert.equal(!!g.ruse(r,p[1],{peer:p[1].id,actor:p[0].id,target:p[2].id,kind:'ally'}),expected);
+});
+test('试探不读取旁人未公开情报',()=>{
+ const {r,p}=table();const pact={peer:p[1].id,actor:p[0].id,target:p[2].id,kind:'ally'};
+ const before=g.ruse(r,p[1],pact);p[0].faction='spy';p[2].faction='ally';p[2].messages.push('私信');
+ assert.deepEqual(g.ruse(r,p[1],pact),before);
+});
