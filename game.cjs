@@ -1325,8 +1325,9 @@ function heroTitle(room, id) {
   return heroOf(room, p)?.name || p.name;
 }
 // 两阵营使用同一套公开口径。私下是否说谎只影响这一次陈述，不存入发言记录。
-function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation}) {
+function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation, topic, round, position}) {
   return {id, day, actor, kind: kind === 'defense' ? 'defense' : 'discussion', target: target ?? null, text,
+    ...(topic ? {topic,round,position} : {}),
     ...(citation ? {citation} : {}), ...(intent ? {intent} : {}), ...(respondsTo ? {respondsTo} : {}),
     ...(replyTo ? {replyTo, askedBy, move:move || 'ask'} : {})};
 }
@@ -1509,6 +1510,49 @@ function publicEvidence(room,ref){
   ensure(b,'没有这张公开选票');
   const forced=!!round.forced?.includes(b.voter);
   return {actor:b.voter,quote:stamp+(ref.kind==='first'?'首投':'加投')+(forced?'未交，按弃票计':b.finalTarget?'投给'+name(b.finalTarget):'弃票'),ballot:b,forced,vote};
+}
+// Only plain public facts enter the dialogue renderer. New renderers can consume this same packet.
+function argumentPacket(room,root,speaker,side,round){
+  const fact=publicEvidence(room,{kind:'speech',day:room.day,id:root.id});
+  const ballots=voteHistory(room).at(-1);
+  const ballot=ballots?.ballots.find(b=>b.voter===root.actor);
+  const point=earlierConflict(room,root.actor) || (ballot && !ballots.forced?.includes(root.actor)?
+    '第'+ballots.day+'日首投，'+heroTitle(room,root.actor)+(ballot.originalTarget?'投给了'+heroTitle(room,ballot.originalTarget):'弃票')+'。':'');
+  return {quote:fact.quote,point,side,round,speaker:speaker.heroId,subject:heroTitle(room,root.actor),self:speaker.id===root.actor,
+    focus:root.target?heroTitle(room,root.target):'这桩事'};
+}
+function argue({point,side,round,speaker,subject,self,focus}){
+ const t=TEMPER[speaker], risk=TRAITS[speaker][3];
+ const opening=self?['我说的正是'+focus+'。','再说一句，方才的判断我认。','我把话放在这里。']:
+    [subject+'，且慢。','诸位再想一想。','我来作最后一问。'];
+ const detail=point || (self?'诸位可把我的原话和今日首投对照。':'今日这番话，开票后自可核实。');
+ const words=side>0?(self?'质疑我，也该拿出票簿来。':risk>3?'请他现在就表明票向。':'我对他的说法还有疑问。')
+   :side<0?(self?'多谢作证，诸位也请另找旁证。':'眼下我愿暂信他一回。'):'单凭这句话，还断不了阵营。';
+ return t.reply+opening[round-1]+detail+words;
+}
+function debate(room,player,{id,move}){
+ const prompts={back:['我支持这番话，请诸位再看原文。',-1],press:['我质疑这番话。敢拿你的票向作证吗？',1],audit:['请旁人对照票簿，这番话能否成立？',0]};
+ ensure(room.phase==='discussion' && player.alive && !player.simulated,'仅存活玩家可参与军议');
+ const lines=room.council.speeches,root=lines.find(l=>l.id===id && !l.topic && l.day===room.day);
+ ensure(root && root.actor!==player.id && getPlayer(room,root.actor).alive,'请选择另一名存活者的发言');
+ ensure(typeof move==='string'&&Object.hasOwn(prompts,move),'未知辩论方式');
+ const prior=lines.filter(l=>l.topic===id && l.intent==='debate');
+ ensure(prior.length<3 && turnsUsed(lines,player.id)<3,'每个议题和个人均限三次');
+ ensure(!prior.some(l=>l.actor===player.id && l.position===move),'本轮已表达过这项意见');
+ const round=prior.length+1,[text,stance]=prompts[move];
+ const turn={id:uid(),kind:'discussion',intent:'debate',position:move,day:room.day,actor:player.id,target:root.actor,topic:id,round,stance,text:heroTitle(room,root.actor)+'，'+text};
+ lines.push(turn);
+ if(!room.smartBots)return;
+ const bots=living(room).filter(p=>p.simulated);
+ const defendant=bots.find(p=>p.id===root.actor);
+ const third=bots.filter(p=>p!==defendant).sort((a,b)=>Number(lines.some(l=>l.topic===id&&l.actor===a.id))-Number(lines.some(l=>l.topic===id&&l.actor===b.id))||TRAITS[b.heroId][3]-TRAITS[a.heroId][3]);
+ for(const bot of [defendant,...third.slice(0,move==='audit'?2:1)].filter(Boolean)){
+   const suspicion=botSuspicion(room,bot).get(root.actor)||0;
+   const side=bot===defendant?stance:suspicion>10?1:suspicion< -8?-1:0;
+   const packet=argumentPacket(room,root,bot,side,round);
+   lines.push({id:uid(),kind:'discussion',actor:bot.id,topic:id,round,day:room.day,target:bot===defendant?player.id:root.actor,
+     respondsTo:turn.id,stance:side,text:argue(packet)});
+ }
 }
 function confront(room,player,{ref,mode}){
   ensure(room.phase==='discussion' && player.alive && !player.simulated,'只能在军议时对质');
@@ -2036,6 +2080,7 @@ function performAction(room, auth, data) {
       break;
     case 'question': return questionBot(room, seat(), data.speechId, data.move);
     case 'suspect': return submitSuspicion(room,seat(),data.target);
+    case 'debate':return debate(room,seat(),data);
     case 'confront':return confront(room,seat(),data);
     case 'speak': return speak(room, seat(), data);
     case 'floor':
@@ -2218,7 +2263,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

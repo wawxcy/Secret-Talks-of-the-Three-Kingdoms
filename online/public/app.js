@@ -1200,6 +1200,16 @@ function handleBook(type,d){
   openBook();
 }
 $('#intel-book')?.addEventListener('cancel',closeBook);
+function forum(s,list){
+  if(s.topic){
+    const root=list.find(l=>l.id===s.topic);
+    return '<small class="debate-link">第 '+s.round+' 轮 · 论'+esc(heroName(root?.actor))+'所言「'+esc(root?.text.slice(0,28))+'…」</small>';
+  }
+  if(state.phase!=='discussion'||!state.you?.alive||s.actor===state.you.id||!person(s.actor)?.alive||myTurns().length>=3)return '';
+  const prior=list.filter(l=>l.topic===s.id&&l.intent==='debate');
+  if(prior.length>=3)return '<small>三轮已毕</small>';
+  return '<div class="moves"><small>舌战 · '+(prior.length+1)+'</small>'+Object.entries({back:'声援',press:'逼问票向',audit:'请人核票'}).filter(([k])=>!prior.some(l=>l.actor===state.you.id&&l.position===k)).map(([k,label])=>'<button class="ask" data-action="debate" data-id="'+esc(s.id)+'" data-move="'+k+'">'+label+'</button>').join('')+'</div>';
+}
 function speechesPanel() {
   const list = state.council?.speeches;
   if (!list?.length || !['discussion','defense','voting','revote'].includes(state.phase)) return '';
@@ -1210,7 +1220,7 @@ function speechesPanel() {
     return `<article class="speech-item${s.kind === 'defense' ? ' defense-speech' : ''}">
       <div class="speech-avatar hero-${esc(h?.id || 'lv')}" aria-hidden="true"></div>
       <div><div class="speech-meta"><b>${esc(h?.name || p?.name || '未知席位')}</b><small>${p?.seat || '?'} 号席 · ${esc(p?.name || '')}</small><span class="tag ${s.kind === 'defense' ? 'active' : ''}">${kindLabel}</span></div>
-      <p class="speech-bubble">「${esc(s.text)}」</p>${state.you && !isHost()?pinButton(s):''}${s.askedBy ? `<small>回应${esc(heroName(s.askedBy))} · ${moves[s.move]||"追问"}</small>${askButton(s)}` : askButton(s)}</div></article>`;
+      <p class="speech-bubble">「${esc(s.text)}」</p>${forum(s,list)}${state.you && !isHost()?pinButton(s):''}${s.askedBy ? `<small>回应${esc(heroName(s.askedBy))} · ${moves[s.move]||"追问"}</small>${askButton(s)}` : askButton(s)}</div></article>`;
   }).join('');
   const past = (state.pastCouncils || []).map(h => councilArchive(h.day)).join('');
   return `<section class="panel speeches" aria-label="帐前议事发言"><div class="panel-head"><h2>帐前议事</h2><span class="tag ai-badge">今日 ${list.length} 条</span></div><div class="speech-list">${items}</div>${past}</section>`;
@@ -2100,6 +2110,7 @@ document.addEventListener('click', async event => {
   if (!b || b.disabled) return;
   const type = b.dataset.action;
   score.unlock();
+  if(type==='debate'&&!busy)return act({type,id:b.dataset.id,move:b.dataset.move},roomClient.step(state),'请诸位议一议');
   if(type==='cite-open'){
     const {kind,id,day,actor}=b.dataset;
     const menu=document.createElement('span');menu.className='citation-menu';

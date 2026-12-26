@@ -958,3 +958,4 @@
 #branch-results{margin:13px 0;border-left:2px solid #c89b59;padding:7px 10px;background:#0002}#branch-results p{margin:5px 0}#branch-results strong{color:#ffe0a4}#branch-results ol{padding-left:20px}#branch-results small{color:#b3b9b7}
 @media(max-width:440px){.war-fields{grid-template-columns:1fr 1fr}.war-fields label:first-child{grid-column:1/-1}.war-game .button-row{flex-wrap:wrap}}
 .temper-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px;color:#ddc398}.temper-grid span{padding:6px 2px;background:#171719;text-align:center;border:1px solid #b7986040}
+.debate-link{display:block;border-left:2px solid #b89a58;margin:5px 0;padding:3px 7px;color:#cfb887;background:#251f1866;overflow-wrap:anywhere}

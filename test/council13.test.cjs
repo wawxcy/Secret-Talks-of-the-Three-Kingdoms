@@ -35,3 +35,15 @@ test('变更阵营只影响本人决策，不公开伪装数值',()=>{
  const {p,view}=table();const before=view(4).players;p[0].faction='ally';p[6].faction='spy';
  assert.deepEqual(view(4).players,before);assert(!JSON.stringify(view(4)).includes('deceit'));
 });
+test('舌战三轮有原文、被问者和旁证者，拒绝假证、重复与越权',()=>{
+ const {room,p,act,view}=table();room.phase='discussion';room.smartBots=true;
+ for(const i of [2,3,4,5])p[i].simulated=true;
+ const root={id:'root',day:1,actor:p[2].id,target:p[7].id,text:'我怀疑貂蝉。',stance:1};
+ room.council.speeches=[root];
+ const send=move=>act(1,'debate',{id:'root',move});
+ assert.throws(()=>act(1,'debate',{id:'private',move:'press'}));send('press');assert.throws(()=>send('press'));
+ send('back');send('audit');assert.throws(()=>act(0,'debate',{id:'root',move:'audit'}));
+ const lines=view(1).council.speeches.slice(1);
+ assert.equal(lines.length,10);assert.equal(lines.at(-1).round,3);
+ assert.deepEqual(lines,view(6).council.speeches.slice(1));assert(!JSON.stringify(lines).includes('stance'));
+});
