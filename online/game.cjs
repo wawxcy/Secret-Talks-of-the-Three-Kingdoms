@@ -2544,6 +2544,45 @@ function ruse(room,bot,pact){
    return {name:'假意结盟',against:pact.target,why:'先答应共保，再于首投转向'};
  return null;
 }
+// Evaluate changes of position from public statements and completed ballots only.
+function scrutiny(room,bot,scores,statements){
+ const notes=new Map(),traits=TRAITS[bot.heroId], ledger=voteHistory(room);
+ function mark(id,weight,reason){
+  if(!scores.has(id))return;
+  if(!notes.has(id))notes.set(id,{id,delta:0,reasons:[]});
+  const entry=notes.get(id);
+  if(entry.reasons.includes(reason))return;
+  entry.reasons.push(reason);entry.delta+=weight;
+ }
+ const pressure=new Map();
+ for(const line of statements){
+  if(!line.target||line.target===line.actor||!line.stance)continue;
+  const last=pressure.get(line.actor);
+  if(last&&last.target===line.target&&last.stance*line.stance<0)
+    mark(line.actor,traits[2],'同日对同一人先后表达相反立场');
+  pressure.set(line.actor,line);
+ }
+ for(const v of ledger){
+  if(v.day>=room.day)continue;
+  for(const b of v.ballots){
+   if(!b.finalTarget||b.masked||v.forced?.includes(b.voter)||!scores.has(b.voter))continue;
+   const out=room.players.find(p=>p.id===b.finalTarget&&!p.alive);
+   const old=pressure.get(b.voter);
+   if(out?.faction==='spy')mark(b.voter,-traits[1],'第'+v.day+'日曾投中现已公开的内应');
+   if(out?.faction==='ally'&&v.executed===out.id&&old?.stance>0)
+     mark(b.voter,1,'第'+v.day+'日误投盟军，单次误判不足以定罪');
+   if(old?.target===b.finalTarget&&old.stance<0)
+     mark(b.voter,2,'第'+v.day+'日投过今日所保之人，需问转向理由');
+  }
+  for(const p of v.pacts||[])if(p.broken)mark(p.actor,traits[4],'第'+v.day+'日未依约投票');
+ }
+ for(const x of notes.values()){
+  const n=scores.get(x.id);
+  x.delta=Math.abs(n)>=90||bot.faction==='spy'?0:Math.max(-6,Math.min(8,x.delta));
+  scores.set(x.id,n+x.delta);
+ }
+ return [...notes.values()];
+}
 function smartVote(room, bot, options) {
   const pledge = room.phase === 'voting' && room.declarations.find(d => d.day === room.day && d.actor === bot.id && d.kind === 'vote');
   const statements = (room.council.speeches || []).map(s=>({...s,own:s.actor===bot.id}));
@@ -2645,6 +2684,7 @@ function smartVote(room, bot, options) {
       if(joint)scores.set(joint.id,220);
     }
   }
+  const observations=scrutiny(room,bot,scores,statements);
   const theory=deductions(room,bot,prior,scores);
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
@@ -2655,7 +2695,7 @@ function smartVote(room, bot, options) {
   // Private until recap. Store one compact assessment per voting seat and round.
   (room.council.review??=[]).push({day:room.day,actor:bot.id,round:room.phase,chosen,plan:plan?.mode,
     mind:mind||(plan?.mode==='sacrifice'?{name:'弃车保帅',why:plan.agreed?'依照密谋执行':'同伴受压，考虑切割'}:undefined),
-    focus:plan?.target,theory,assess:[...prior].map(([id,n])=>[id,n,scores.get(id)])});
+    focus:plan?.target,theory,observations,assess:[...prior].map(([id,n])=>[id,n,scores.get(id)])});
   return chosen;
 }
 function smartWindow(room) {
@@ -3162,7 +3202,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

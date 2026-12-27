@@ -16,3 +16,5 @@ require('./counsel.test.cjs');
 require('./next.test.cjs');
 
 require('./heroes17.test.cjs');
+
+require('./shadow18.test.cjs');
