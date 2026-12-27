@@ -1235,3 +1235,13 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .sealed-count .sealed{background:radial-gradient(circle,#9d2e23 19%,transparent 21%),linear-gradient(32deg,#bc9263,#f4d8a6)}
 .winner .victor{background:linear-gradient(#1f403e,#18302d);border-top:2px solid #d6b779}
 .spy-winner .victor{background:linear-gradient(#672f29,#331b1b)}
+
+.camp-paths .cases-entry{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;min-height:40px}
+.case-page{max-width:790px;line-height:1.75}
+.case-hero{margin-top:18px;padding:36px 20px;background:linear-gradient(90deg,#171715 24%,transparent 94%),var(--hero) right 25%/65% auto no-repeat;border:1px solid #806538}
+.case-hero h1{margin:0;font-size:clamp(24px,6vw,38px)}
+.case-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,186px),1fr));gap:9px}
+.case-page button{text-align:left;border:1px solid #775e3c;background:#231e18;color:#efd8a6;min-height:46px}
+.case-page small{display:block;color:#d2a66c}
+.case-page li{padding:8px 2px;border-bottom:1px solid #655337}
+.case-list:has(h2){display:block}

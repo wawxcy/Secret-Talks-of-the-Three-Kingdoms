@@ -782,6 +782,7 @@ function renderSolo() {
           <button data-action="chronicle">天下大势<small>三章九关</small></button>
           <button data-action="direct-march">逐鹿中原<small>五关征战</small></button>
           <button data-action="direct-daily">每日演武<small>今日挑战</small></button>
+          <button class="cases-entry" data-action="cases">残局破阵 <small>三十局 · 每日精选</small></button>
           </div>
           <div class="camp-small"><button data-action="friends-help">好友开房</button><button data-action="create-duel">吕布搦战</button><button data-action="create-demo">人工主持</button></div>
         </div>
@@ -2520,6 +2521,8 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if(type==='cases')return caseMenu();
+  if(type==='case-open')return openCase(Number(b.dataset.n));
   if(type==='analysis-open')return analysisDialog();
   if(type==='rating-save')return saveRating();
   if(type==='report-save')return exportReport();
@@ -3349,4 +3352,103 @@ function analysisDialog(){
  d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
 }
 
+// Each file is a closed puzzle. A letter is a seat, lower case means the seat is an ally.
+const warCases=[
+ ['最后一箭','黄忠','刘备 曹操 司马懿',1,'a AB=','你是黄忠，刘备已亮明盟军。对照昨夜的观星记录，定军应锁哪名内应？'],
+ ['孤骑归营','赵云','吕布 张飞 孙权',1,'b BC=','夜行归来，谁是暗哨？'],
+ ['青灯密信','郭嘉','曹操 刘备 贾诩 周瑜',1,'AD= b','密信落在案头。找出唯一的内应。'],
+ ['桃林疑云','张飞','关羽 黄忠 赵云 貂蝉',1,'AC= d','三人并骑而来，谁在传递假令？'],
+ ['破晓之前','诸葛亮','曹操 关羽 张飞 司马懿',1,'AB! a CD=','谁昨夜为敌军开了城门？'],
+ ['三封急报','荀彧','郭嘉 黄忠 赵云 周瑜 孙权',1,'ABC0 d','三封军报已校验。哪一席是内应？'],
+ ['守住辕门','关羽','曹操 刘备 赵云',0,'guard','内应夜袭刘备，赵云对刘备使用龙胆。你想让两人都存活，守义给谁？'],
+ ['断喝先声','张飞','贾诩 诸葛亮 荀彧',0,'block','贾诩遮住了诸葛亮和荀彧都要查的一席。只有一次断喝，打断谁能让两人都拿到结果？'],
+ ['夜行无踪','司马懿','孙权 刘备 黄忠',0,'watch','三席夜间均无武将技能。鹰视查到刘备有行动，且当晚仅有刺杀执行算行动。谁执行了刺杀？'],
+ ['挟令破局','曹操','张飞 吕布 孙权',0,'double','首投其余票已定，三人分别得 2、1、0 票。你有双票，想让一名原来落后者独自领先，应投谁？'],
+ ['两票之间','貂蝉','周瑜 孙权 郭嘉',0,'reduce','首投三人分别得 2、3、1 票。你已知投票明细，离间应让谁减一票才能触发平票？'],
+ ['替身疑案','刘备','诸葛亮 黄忠 孙权',0,'rescue','诸葛亮首轮最高，制衡后黄忠独自最高。若此时发动共患难，你替谁出局？'],
+ ['盟书缺角','刘备','张飞 诸葛亮 贾诩 孙权',1,'AB= A>d','签约时一人承诺只投盟军。军令已核实，找出内应。'],
+ ['弃票之谜','曹操','司马懿 刘备 荀彧 张飞',1,'AB! C>b d','核对第二天票簿，找出内应。'],
+ ['护盟一诺','赵云','刘备 孙权 关羽 贾诩 曹操',1,'AD= BE! C>b c','第三日的盟书可用于排除一席。谁在暗中通敌？'],
+ ['旧票新证','周瑜','贾诩 孙权 黄忠 貂蝉',1,'CD= a A!b','昨日已核实的军令明确指向谁？'],
+ ['同车异路','张飞','诸葛亮 郭嘉 荀彧 黄忠 贾诩',2,'AB= AC! CD= e E>c','内应有两人，请选出一对。'],
+ ['暗盟裂痕','吕布','刘备 贾诩 张飞 曹操 黄忠',2,'A!d BD= CE= a','只有两人同属敌营，核对军令找出这一对。'],
+ ['两份口供','曹操','刘备 张飞 周瑜 贾诩',1,'A:b B:a C:b D:b','按口供找到内应。'],
+ ['失踪的令牌','贾诩','荀彧 孙权 黄忠 吕布',1,'A:d B:d C:d D:b','窃取令牌的人说了假话。'],
+ ['声东击西','荀彧','孙权 黄忠 张飞 司马懿 曹操',1,'A:c B:c C:d D:c e','谁谎报了粮草去向？'],
+ ['两面之辞','孙权','张飞 贾诩 郭嘉 荀彧 曹操',2,'A:b B:a C:d D:e E:d b','两名内应的证词均为假，选出两人。'],
+ ['苦肉疑兵','周瑜','荀彧 黄忠 曹操 刘备 吕布',2,'A:d B:c C:a D:a E:d b','选出串通报假信的两人。'],
+ ['潜伏之狼','司马懿','曹操 吕布 刘备 黄忠 荀彧',2,'A:b B:a C:e D:c E:c a','谁在借同伴的证言隐藏身份？'],
+ ['江东谍影','孙尚香','孙权 黄忠 赵云 刘备 曹操 贾诩',2,'AB! CE= BDF1 A:c d','哪两人换走了船上的旗号？'],
+ ['子午奇谋','诸葛亮','刘备 赵云 张飞 孙权 贾诩 吕布',2,'AF= BC! BDE1 D:c A:e','两份阵营查验与证词相互牵制，选出两名内应。'],
+ ['孤城决计','刘备','关羽 曹操 贾诩 孙权 张飞 黄忠',2,'AB! AD= CE! C:f B>e','从旧票、口供和阵营查验找出两名内应。'],
+ ['空城夜鼓','诸葛亮','司马懿 曹操 张飞 黄忠 郭嘉 贾诩',2,'BE! DF= A:e C:b ACF1 d B>e','谁在敲响假军鼓？选出两人。'],
+ ['渡江密令','贾诩','曹操 刘备 孙权 张飞 黄忠 周瑜',2,'ADE1 CD! AB= F:e CE= B>d','确认两名传递密令者。'],
+ ['最后的军议','荀彧','刘备 曹操 郭嘉 诸葛亮 吕布 孙权 贾诩',2,'AG= CD! EF= A:b BEG1 A!d F>c','最后两名内应仍在席上。核对三日军报，找出他们。']
+];
+function caseProof(n){
+ const [title,hero,list,count,raw,goal]=warCases[n],names=list.split(' '),answers=[],notes=[];
+ if(!count){
+  const instructions={
+    guard:['守义优先于龙胆，挡下暗杀后无需代死。','刘备'],
+    block:['打断遮蔽的来源，两个查验都会生效。','贾诩'],
+    watch:['三名候选人都不能在夜间发动武将技，唯一行动者就是行刺者。','刘备'],
+    double:['把双票加到一票者身上，计数变为 2、3、0。','吕布'],
+    reduce:['扣掉最高者一票才会出现 2、2、1。','孙权'],
+    rescue:['制衡后按加投结果确定替死对象。','黄忠']
+  };
+  const [explain,answer]=instructions[raw];
+  const valid=names.filter((name,k)=>{
+   const totals=[2,1,0].map((v,i)=>v+(i===k?2:0)),cut=[2,3,1].map((v,i)=>v-(i===k?1:0));
+   return ({guard:name==='刘备',block:name==='贾诩',watch:[false,true,false][k],double:k!==0&&totals.filter(t=>t>=totals[k]).length===1,reduce:cut.filter(x=>x===Math.max(...cut)).length===2,rescue:[1,4,2][k]===4})[raw];
+  });
+  if(valid.length!==1||valid[0]!==answer)throw Error(title);
+  return {title,hero,goal,notes:['只考虑题面给出的技能和票数。'],options:names,answers:valid,hint:'先排除不会改变题目目标的操作。',explain};
+ }
+ const tests=raw.split(' ').map(rule=>{
+  const ids=rule.match(/[a-g]/gi).map(c=>c.toUpperCase().charCodeAt(0)-65),[a,b]=ids;
+  const x=names[a],y=names[b];
+  if(rule.length===1){notes.push('已核验 · '+x+'是盟军');return bits=>!bits[a]}
+  if(rule.includes(':')){notes.push('口供 · '+x+'指认'+y+'是内应');return bits=>bits[a]!==bits[b]}
+  if(rule.includes('>')||/![a-g]/.test(rule)){
+   const spy=rule.includes('!');
+   notes.push('昨日首投 · '+x+'投给'+y+'，密报确认该票投给了'+(spy?'内应':'盟军'));return bits=>bits[b]===spy
+  }
+  if(ids.length===3){const any=rule.endsWith('1');notes.push('三人密报 · '+ids.map(i=>names[i]).join('、')+(any?'中有内应':'均为盟军'));return bits=>ids.some(i=>bits[i])===any}
+  const same=rule.endsWith('=');notes.push('阵营核验 · '+x+'与'+y+(same?'同阵营':'不同阵营'));return bits=>(bits[a]===bits[b])===same;
+ });
+ const options=[],counts=tests.map(()=>0);
+ for(let i=1;i<2**names.length;i++){
+  const bits=names.map((_,j)=>!!(i&(1<<j)));if(bits.filter(Boolean).length!==count)continue;
+  const label=names.filter((_,j)=>bits[j]).join('、');options.push(label);
+  if(tests.every((fn,k)=>{if(!fn(bits))return false;counts[k]++;return true}))answers.push(label);
+ }
+ const reveal=notes.find((_,k)=>counts[k]<options.length);
+ return {title,hero,goal,answers,options,notes,rule:'候选人中有 '+count+' 名内应。核验和密报均属实。'+(raw.includes(':')?'本题约定盟军口供全真，内应口供全假。':''),
+ hint:'先用这条记录排除不符的组合。'+reveal,explain:notes.map((x,k)=>x+' → 剩 '+counts[k]+' 种').join('。')};
+}
+function caseStars(){
+ try{const x=JSON.parse(localStorage.getItem('miyi.cases.18'));if(Array.isArray(x))return x.map(n=>[1,2,3].includes(n)?n:0)}catch{}
+ return [];
+}
+function caseMenu(){
+ const stars=caseStars(),daily=Math.floor((Date.now()+28800000)/86400000)%30;
+ const tile=n=>'<button data-action="case-open" data-n="'+n+'">'+String(n+1).padStart(2,'0')+'　'+warCases[n][0]+'<small>'+('★'.repeat(stars[n]||0)||'未破')+'</small></button>';
+ root.innerHTML='<main class="chronicle case-page"><button data-action="chronicle-back">‹ 回到军帐</button><h1>残局破阵</h1><p>独立推理题 · '+stars.filter(Boolean).length+' / 30　每日精选按北京时间更新</p>'+tile(daily)+
+ ['初入战阵','略施小计','投票与盟约','真假口供','神机妙算'].map((label,j)=>'<h2>'+label+'</h2><div class="case-list">'+Array.from({length:6},(_,k)=>tile(j*6+k)).join('')+'</div>').join('')+'</main>';window.scrollTo(0,0)
+}
+function openCase(n){
+ if(!Number.isInteger(n)||!warCases[n])return;
+ const c=caseProof(n),hero=galleryHeroes.find(h=>h.name===c.hero);
+ let mistakes=0,hints=0;
+ root.innerHTML='<main class="chronicle case-page"><button data-action="cases">‹ 题册</button><div class="case-hero" style="--hero:var(--'+(hero.id==='lv'?'lubu':hero.id)+'-art)"><small>第 '+(n+1)+' 局　·　'+c.hero+'</small><h1>'+c.title+'</h1></div><p>'+c.goal+'</p><p>'+(c.rule||'')+'</p><ol>'+c.notes.map(line=>'<li>'+line+'</li>').join('')+'</ol><button id="case-help">提示 · 每用一次减一星</button><p id="case-hint"></p><p id="case-note" role="status">答错减一星，可继续尝试。保留最高分。</p><div class="case-list">'+c.options.map((name,i)=>'<button data-choice="'+i+'">'+name+'</button>').join('')+'</div></main>';
+ window.scrollTo(0,0);
+ $('#case-help').onclick=()=>{hints++;$('#case-hint').textContent=hints===1?c.hint:c.explain;$('#case-help').disabled=hints>=2};
+ root.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{
+   if(c.options[Number(b.dataset.choice)]!==c.answers[0]){b.disabled=true;mistakes++;$('#case-note').textContent='这一选项不符，请对照案卷再试。';return}
+   const stars=caseStars(),score=Math.max(1,3-hints-mistakes);stars[n]=Math.max(score,stars[n]||0);
+   let msg='';try{localStorage.setItem('miyi.cases.18',JSON.stringify(stars))}catch{msg='本机存档空间不足'}
+   $('.case-list').innerHTML='<h2>'+('★'.repeat(score))+'　'+c.answers[0]+'</h2><p>'+c.explain+'</p><button data-action="case-open" data-n="'+((n+1)%30)+'">下一局</button>';
+   $('#case-help').disabled=true;$('#case-note').textContent='破局成功　'+msg;$('#case-note').scrollIntoView({block:'center'});
+ });
+}
 boot();

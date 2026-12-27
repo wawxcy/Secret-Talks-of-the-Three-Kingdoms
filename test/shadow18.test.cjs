@@ -39,3 +39,10 @@ test('禁言与关联回应',()=>{
  r.muted=[me.id];assert.throws(()=>say('可疑',c.id));r.muted=[];assert.throws(()=>say('可疑',b.id));
  assert.throws(()=>say('甲'.repeat(121),c.id));say('二人昨日互保',c.id);assert.equal(r.council.speeches.length,3);
 });
+
+const cases=Function(app.slice(app.indexOf('const warCases='),app.indexOf('function caseStars('))+';return caseProof')();
+for(let i=0;i<30;i++)test('残局唯一解 · '+cases(i).title,()=>{
+ const x=cases(i);assert.equal(x.answers.length,1);assert(x.options.includes(x.answers[0]));
+ assert.equal(new Set(x.options).size,x.options.length);assert(!JSON.stringify(x).includes('undefined'));
+ assert(g.ALL_HEROES.some(h=>h.name===x.hero));assert(x.hint&&x.explain);
+});
