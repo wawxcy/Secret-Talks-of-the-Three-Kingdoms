@@ -12,3 +12,11 @@ function check(i){
 }
 for(let i=0;i<16;i++)test('推理档案隔离 · '+g.ALL_HEROES[i].name,()=>check(i));
 if(process.argv.includes('--stress')){for(let i=0;i<200000;i++)check(i);console.log('200000 次隔离与修正通过')}
+
+for(const [n,mode,heat,live,expected] of [
+ [1,'wait',0,8,'深水潜伏'],[2,'sacrifice',0,8,'倒钩'],[3,'cover',1,8,'狼踩狼'],[4,'wait',2,8,'伪装失误'],[5,'bluff',0,8,'虚假查验'],[6,'focus',0,5,'末轮冲票']])
+test('内应策略 '+expected,()=>{
+ const players=Array.from({length:live},(_,id)=>({id,heroId:'cao',alive:true,faction:id<2?'spy':'ally'}));
+ const room={players,smartBots:true,difficulty:'hard',day:2,phase:'voting',council:{speeches:heat?[{actor:3,target:heat===1?1:0,stance:1}]:[]}};
+ assert.equal(g.feintPlan(room,players[0],{mode}),expected);assert.equal(g.feintPlan(room,players[0],{mode,agreed:true}),undefined);
+});

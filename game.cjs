@@ -1468,9 +1468,28 @@ function spyPlan(room,bot){
   const target=others.slice().sort((a,b)=>(last?.counts[b.id]||0)-(last?.counts[a.id]||0) || a.seat-b.seat)[0];
   return {mode:'wait',target:target?.id};
 }
+function feintPlan(room,bot,plan){
+ if(!plan||plan.agreed||!room.smartBots||room.difficulty==='easy'||bot.faction!=='spy')return;
+ const seats=living(room),mate=seats.find(p=>p!==bot&&p.faction==='spy');
+ const lines=room.council?.speeches||[],me=bot.id;
+ const heat=id=>lines.filter(x=>x.actor!==me&&x.target===id&&x.stance>0).length;
+ if(mate&&seats.length<=5&&['voting','revote'].includes(room.phase))return '末轮冲票';
+ if(plan.mode==='sacrifice')return '倒钩';
+ if(plan.mode==='bluff')return '虚假查验';
+ if(mate&&seats.length>=6&&heat(mate.id)===1&&TRAITS[bot.heroId][6]>=4)return '狼踩狼';
+ if(heat(me)&&room.day>1)return '伪装失误';
+ if(!heat(me)&&TRAITS[bot.heroId][2]>=4&&plan.mode==='wait')return '深水潜伏';
+}
 function tacticalSpeech(room,bot){
   const plan=spyPlan(room,bot);
   if(!plan || !plan.target || plan.mode==='bluff')return;
+  const gambit=feintPlan(room,bot,plan);
+  if(gambit==='狼踩狼'){
+   const target=living(room).find(p=>p!==bot&&p.faction==='spy').id;
+   return {target,stance:1,text:heroTitle(room,target)+'，我可没说要保你。你倒说说，谁能为你作证？',gambit};
+  }
+  if(gambit==='伪装失误')return {target:plan.target,stance:0,text:'先前是我看走眼了。容我再听听'+heroTitle(room,plan.target)+'的解释。',gambit};
+  if(gambit==='深水潜伏')return {target:plan.target,stance:0,text:'此时下断语还早，我等开票再说。',gambit};
   const trick=!plan.agreed&&diversion(room,bot);
   if(trick){
    const n=heroTitle(room,trick.target);
@@ -1846,23 +1865,23 @@ function claimFor(room, bot, note) {
   const id = note.target;
   if(note.skill==='xun'){
     const any=invert?!note.any:note.any;
-    return {target:note.targets[0],stance:any?0:-1,text:'我查了'+note.targets.map(name).join('、')+'，'+(any?'其中至少有一名内应。':'三位都是盟军。')};
+    return {gambit:invert?'虚假查验':undefined,target:note.targets[0],stance:any?0:-1,text:'我查了'+note.targets.map(name).join('、')+'，'+(any?'其中至少有一名内应。':'三位都是盟军。')};
   }
   if(note.skill==='guo' && getPlayer(room,id).alive) {
     if(randomInt(100)<(bot.faction==='spy'?35:12))return;
     const accused=invert?!note.spy:note.spy;
-    return {target:id,stance:accused?1:-1,text:'我收到一封遗计密信。信上说'+name(id)+'是'+(accused?'内应。请他回应。':'盟军。我愿保他。')};
+    return {gambit:invert?'虚假查验':undefined,target:id,stance:accused?1:-1,text:'我收到一封遗计密信。信上说'+name(id)+'是'+(accused?'内应。请他回应。':'盟军。我愿保他。')};
   }
   if (note.skill === 'sima' && getPlayer(room, id).alive) {
     const declared = room.declarations.find(d => d.actor === bot.id && d.target === id && d.day === room.day && ['acted','idle'].includes(d.kind));
     const acted = declared ? declared.kind === 'acted' : invert ? !note.acted : note.acted;
     const question = acted ? '请他把昨夜的事说清楚。' : '先别急着投他。';
-    return {target:id, stance:acted ? 1 : -1, text:`我用鹰视盯了${name(id)}，昨夜他${acted ? '有行动' : '没有行动'}。${question}`};
+    return {gambit:invert?'虚假查验':undefined,target:id, stance:acted ? 1 : -1, text:`我用鹰视盯了${name(id)}，昨夜他${acted ? '有行动' : '没有行动'}。${question}`};
   }
   if (note.skill === 'zhuge') {
     const [a,b] = note.pair;
     const same = invert ? !note.same : note.same;
-    return {target:a, comparison:{pair:[a,b], same}, stance:0, text:`我昨夜观星，${name(a)}和${name(b)}阵营${same ? '相同' : '不同'}。${same ? '看两人的票能否对得上。' : '两人里必有一个内应。'}`};
+    return {gambit:invert?'虚假查验':undefined,target:a, comparison:{pair:[a,b], same}, stance:0, text:`我昨夜观星，${name(a)}和${name(b)}阵营${same ? '相同' : '不同'}。${same ? '看两人的票能否对得上。' : '两人里必有一个内应。'}`};
   }
   if (note.skill === 'guan' && note.saved) {
     const choices = living(room).filter(p => p.id !== id);
@@ -1881,7 +1900,8 @@ function smartSpeeches(room) {
   const speeches = room.council.speeches = [];
   const title = id => heroTitle(room, id);
   const said = bot => speeches.some(s => s.actor === bot.id);
-  const say = (bot, {target, text, stance, source, comparison, lure}) => {
+  const say = (bot, {target, text, stance, source, comparison, lure, gambit}) => {
+    if(gambit)(room.council.review??=[]).push({actor:bot.id,day:room.day,round:'discussion',chosen:target,assess:[],mind:{name:gambit,why:text}});
     const t = TEMPER[bot.heroId];
     text = t.lead + text;
     speeches.push({id:uid(), day:room.day, actor:bot.id, kind:'discussion', target, text, stance, source, comparison, lure});
@@ -1903,7 +1923,8 @@ function smartSpeeches(room) {
   const responders = shuffle(bots).sort((a,b)=>priorityOf(b)-priorityOf(a));
   while (speeches.length < 3) {
     const challenged = speeches.find(s => s.stance > 0 && bots.some(b => b.id === s.target && !said(b)));
-    const bot = responders.find(b => !said(b) && b.id === challenged?.target) || responders.find(b => !said(b));
+    const eligible=responders.filter(b=>!said(b));
+    const bot = eligible.find(b=>b.id===challenged?.target)||eligible.find(b=>b.faction!=='spy'||feintPlan(room,b,spyPlan(room,b))!=='深水潜伏')||eligible[0];
     if (!bot) break;
     const story = (!challenged || (bot.faction==='spy' && spyPlan(room,bot)?.mode==='cover')) && (room.difficulty !== 'easy' || randomInt(100)<20) && coverStory(room, bot);
     if (story) {
@@ -2556,10 +2577,15 @@ function scrutiny(room,bot,scores,statements){
  }
  const pressure=new Map();
  for(const line of statements){
-  if(!line.target||line.target===line.actor||!line.stance)continue;
+  if(!line.target||line.target===line.actor||(!line.stance&&!line.comparison))continue;
   const last=pressure.get(line.actor);
   if(last&&last.target===line.target&&last.stance*line.stance<0)
     mark(line.actor,traits[2],'同日对同一人先后表达相反立场');
+  if(line.comparison?.pair?.length===2){
+    const pair=line.comparison.pair.map(id=>room.players.find(p=>p.id===id));
+    if(pair.every(p=>p&&!p.alive)&&line.comparison.same!==(pair[0].faction===pair[1].faction))
+      mark(line.actor,8,'观星说法与已公开的两席阵营矛盾');
+  }
   pressure.set(line.actor,line);
  }
  for(const v of ledger){
@@ -2683,6 +2709,13 @@ function smartVote(room, bot, options) {
       const joint=candidates.filter(x=>support(x.id)===support(best.id)).sort((a,b)=>a.seat-b.seat)[0];
       if(joint)scores.set(joint.id,220);
     }
+  }
+  const ploy=feintPlan(room,bot,plan);
+  if(ploy==='末轮冲票'){
+   const rush=living(room).filter(p=>p.faction==='ally'&&options.includes(p.id)).sort((a,b)=>statements.filter(s=>s.stance>0&&s.target===b.id).length-statements.filter(s=>s.stance>0&&s.target===a.id).length||a.seat-b.seat)[0];
+   if(rush){scores.set(rush.id,330);mind={name:ploy,why:'按公开质疑数集中选票'};}
+  }else if(ploy==='倒钩'&&options.includes(plan.target)){
+   scores.set(plan.target,310);mind={name:ploy,why:'同伴已被多人指控，投他换取信任'};
   }
   const observations=scrutiny(room,bot,scores,statements);
   const theory=deductions(room,bot,prior,scores);
@@ -3202,7 +3235,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  feintPlan,scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner
