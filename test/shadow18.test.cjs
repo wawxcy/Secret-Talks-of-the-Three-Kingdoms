@@ -20,3 +20,22 @@ test('内应策略 '+expected,()=>{
  const room={players,smartBots:true,difficulty:'hard',day:2,phase:'voting',council:{speeches:heat?[{actor:3,target:heat===1?1:0,stance:1}]:[]}};
  assert.equal(g.feintPlan(room,players[0],{mode}),expected);assert.equal(g.feintPlan(room,players[0],{mode,agreed:true}),undefined);
 });
+
+const app=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/app.js'),'utf8');
+const parse=Function(app.slice(app.indexOf('function readCouncil('),app.indexOf('function plainSpeech('))+';return readCouncil')();
+const cast=g.ALL_HEROES.map((p,i)=>({...p,heroId:p.id,seat:i+1}));
+for(const [phrase,intent] of Object.entries({'我怀疑':'accuse','我相信':'protect','请交代':'probe','一起投':'rally','昨天改票':'expose','我不怀疑':'','我不是内应':'defend','我投':'rally','此人可疑':'accuse','我支持':'protect'}))
+test('句式 '+phrase,()=>{for(let j=0;j<500;j++){
+ const p=cast[j%16],q=cast[(j+1)%16];
+ const x=parse((j%2?'昨天':'今日')+phrase+p.name+(intent==='accuse'?'和'+q.name:'')+'，第'+(j+1)+'次。',cast);
+ assert.equal(x.intent,intent);assert.equal(x.target,p.id);if(intent==='accuse')assert.equal(x.peer,q.id);
+}});
+test('别名与上下文',()=>{
+ assert.equal(parse('昨天孟德和仲达互保',cast).peer,'sima');assert.equal(parse('他有鬼',cast,'cao').target,'cao');
+});
+test('禁言与关联回应',()=>{
+ const r=g.beginStory(0),[me,b,c]=r.players;r.phase='discussion';r.council={speeches:[]};
+ const say=(words,peer)=>g.action(r,{player:me},{type:'speak',intent:'accuse',target:b.id,peer,words});
+ r.muted=[me.id];assert.throws(()=>say('可疑',c.id));r.muted=[];assert.throws(()=>say('可疑',b.id));
+ assert.throws(()=>say('甲'.repeat(121),c.id));say('二人昨日互保',c.id);assert.equal(r.council.speeches.length,3);
+});

@@ -2297,7 +2297,7 @@ function confront(room,player,{ref,mode}){
   }else reply='我的判断可能有错。你可以对照我的首投，看看我是否言行一致。';
   lines.push({id:uid(),day:room.day,actor:actor.id,kind:'discussion',target:player.id,stance:0,respondsTo:line.id,text:TEMPER[actor.heroId].reply+reply});
 }
-function speak(room, player, {intent, target}) {
+function speak(room, player, {intent, target, words:raw, peer}) {
   ensure(room.phase === 'discussion' && player.alive && !player.simulated, '存活玩家可在白天军议发言');
   const speeches = room.council.speeches ??= [];
   ensure(turnsUsed(speeches, player.id)<turnLimit(room,player.id), '今天已用完发言次数（三次或事件额外一次）');
@@ -2321,8 +2321,23 @@ function speak(room, player, {intent, target}) {
   const stance = ['defend','protect'].includes(intent) ? -1 : intent === 'probe' ? 0 : 1;
   const line = {id:uid(), day:room.day, actor:player.id, kind:'discussion', target:person.id,
     intent, text:words[intent], stance};
+  if(raw!==undefined){
+    ensure(!room.muted?.includes(player.id),'你已被禁言',403);
+    ensure(typeof raw==='string'&&raw.trim()&&raw.length<=120&&!/[\u0000-\u001f\u202a-\u202e]/.test(raw),'请输入 1 至 120 字单行发言');
+    if(peer){
+      const ally=getPlayer(room,peer);
+      ensure(intent==='accuse'&&ally.alive&&ally!==person&&ally!==player,'关联质疑需要两名不同的其他存活武将');
+      line.peer=peer;
+    }
+    line.text='「'+raw.trim()+'」 · '+({accuse:'质疑',protect:'支持',probe:'试探',defend:'自辩',expose:'追查改票',rally:'号票'})[intent]+name+(peer?'与'+heroTitle(room,peer):'');
+  }
   speeches.push(line);
   answerStatement(room, line);
+  if(line.peer&&room.smartBots&&getPlayer(room,line.peer).simulated){
+   const second=getPlayer(room,line.peer);
+   speeches.push({actor:second.id,id:uid(),day:room.day,kind:'discussion',target:player.id,respondsTo:line.id,stance:0,
+    text:TEMPER[second.heroId].reply+'我与'+name+'是否同行，请把两人的旧票逐日对照。'});
+  }
 }
 
 function questionBot(room, player, speechId, move = 'ask') {
@@ -2717,6 +2732,7 @@ function smartVote(room, bot, options) {
   }else if(ploy==='倒钩'&&options.includes(plan.target)){
    scores.set(plan.target,310);mind={name:ploy,why:'同伴已被多人指控，投他换取信任'};
   }
+  for(const s of statements)if(s.peer&&scores.has(s.peer)&&Math.abs(scores.get(s.peer))<90)scores.set(s.peer,scores.get(s.peer)+2);
   const observations=scrutiny(room,bot,scores,statements);
   const theory=deductions(room,bot,prior,scores);
   const nonSelf = options.filter(id => id !== bot.id);

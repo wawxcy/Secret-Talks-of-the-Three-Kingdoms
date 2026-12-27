@@ -1205,3 +1205,6 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .survey-grid,.rate-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:14px 0}
 .survey-grid span,.rate-items label{display:grid;gap:6px;background:#282420;padding:10px;color:#deb87b}
 .survey-grid b{color:#f3ead8;font-size:18px}
+
+.say-free{margin:12px 0;padding:12px;background:#151e21;border:1px solid #94754966;border-radius:6px}
+.say-free summary{color:#eac68f;cursor:pointer}.say-free input,.say-free select{width:100%;margin:8px 0}.say-free label{display:block;margin-top:6px}
