@@ -1,0 +1,42 @@
+[
+  {
+    "mode": "classic",
+    "games": 1250000,
+    "ally": 629725,
+    "days": 3079758,
+    "kits": 625000,
+    "weather": 625000,
+    "rosters": 1,
+    "allyPct": 50.38
+  },
+  {
+    "mode": "random",
+    "games": 1250000,
+    "ally": 650060,
+    "days": 3066378,
+    "kits": 625000,
+    "weather": 625000,
+    "rosters": 9533,
+    "allyPct": 52
+  },
+  {
+    "mode": "draft",
+    "games": 1250000,
+    "ally": 646552,
+    "days": 3071143,
+    "kits": 625000,
+    "weather": 625000,
+    "rosters": 12870,
+    "allyPct": 51.72
+  },
+  {
+    "mode": "all",
+    "games": 1250000,
+    "ally": 647634,
+    "days": 3071769,
+    "kits": 625000,
+    "weather": 625000,
+    "rosters": 12870,
+    "allyPct": 51.81
+  }
+]

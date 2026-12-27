@@ -2069,7 +2069,8 @@ function afterAction(){
  }
  const history=state.players.map(p=>{
    const entries=tactics.filter(t=>t.actor===p.id).map(t=>{
-     const prior=tactics.filter(old=>old.actor===p.id&&old.day<t.day).at(-1);
+     if(t.round==='discussion')return '<p>第 '+t.day+' 日军议 · '+esc(t.mind?.name)+' · '+esc(t.mind?.why)+'</p>';
+     const prior=tactics.filter(old=>old.actor===p.id&&old.day<t.day&&old.assess?.length).at(-1);
      const items=t.assess.map(([id,n,end])=>{
        const prev=prior?.assess.find(s=>s[0]===id)?.[1];
        const diff=prev===undefined?'':n===prev?'持平':n>prev?'↑'+(n-prev):'↓'+(prev-n);
@@ -2106,6 +2107,76 @@ function postGameLinks(){
   const roster=state.players.map(p=>'<button type="button" class="secondary small" data-action="review-link" data-id="'+p.id+'">'+esc(heroName(p.id))+' · '+(p.faction==='spy'?'内应':'盟军')+'</button>').join('');
   return '<details class="post-map"><summary>身份与关系回顾</summary><div class="button-row">'+roster+'</div><div id="review-links">'+relations(state.you?.id||state.players[0].id)+'</div></details>';
 }
+function playerReview(game,id,lines){
+ const me=game.players.find(p=>p.id===id);
+ const target=k=>game.players.find(p=>p.id===k);
+ const claims=game.recap.verdicts.filter(v=>v.actor===id&&['spy','ally'].includes(v.kind)&&typeof v.match==='boolean');
+ const votes=[],pacts=[],missed=[];
+ for(const v of game.voteHistory){
+   pacts.push(...(v.pacts||[]).filter(p=>p.actor===id&&!p.exempt));
+   for(const r of [v,v.revote].filter(Boolean)){
+     const b=r.ballots.find(b=>b.voter===id);
+     if(!b||r.forced?.includes(id))continue;
+     const who=target(b.originalTarget);
+     if(!who)continue;
+     const good=who.faction!==me.faction;votes.push(good);
+     if(!good&&who.id===v.executed)missed.push({day:v.day,id:who.id});
+   }
+ }
+ const challenged=new Set(lines.filter(l=>l.actor===id&&['accuse','expose','interrogate'].includes(l.intent)).map(l=>l.target));
+ const pressure=[...challenged].filter(k=>target(k)?.faction==='spy').length;
+ const camp=new Set(lines.filter(l=>l.target===id&&l.actor!==id&&l.intent==='protect'&&target(l.actor)?.faction==='ally').map(l=>l.actor));
+ const backers=new Set(game.recap.verdicts.filter(v=>v.kind==='ally'&&v.target===id&&target(v.actor)?.faction==='ally').map(v=>v.actor));
+ const ratio=(a,b)=>b?a+' / '+b+' · '+Math.round(a*100/b)+'%':'暂无样本';
+ return {judged:ratio(claims.filter(v=>v.match).length,claims.length),
+   voted:ratio(votes.filter(Boolean).length,votes.length),queried:ratio(pressure,challenged.size),
+   promises:ratio(pacts.filter(p=>!p.broken).length,pacts.length),missed,
+   fooled:me.faction==='spy'?new Set([...camp,...backers]).size:null,
+   tip:missed.length?(me.faction==='ally'?'回看放逐同阵营武将前，是否有独立证据支持那一票。':'复核切割同伴后拿到的信任，是否值得失去一张同阵营票。'):
+    pacts.some(p=>p.broken)?'回看背约那一轮。若临时改票，可以先向盟友解释。':!claims.length?'用军令状记录一次阵营判断，终局就能核对准确率。':'对照下一轮的票向，看看谁在关键时刻改变了立场。'};
+}
+function reviewCard(){
+ if(!state.you||state.isHost||state.spectator||state.phase!=='ended'||!state.recap)return '';
+ const me=person(state.you.id),v=playerReview(state,me.id,bookLines());
+ const h=getHero(me.heroId),skill=evaluateSeat(state,me);
+ return '<details class="review-theatre after-report"><summary>我的表现 · '+h.name+'</summary><div class="review-metrics">'+
+ [['阵营判断',v.judged],['投向对方',v.voted],['质疑命中内应',v.queried],['盟约履行',v.promises]].map(([k,n])=>'<div><small>'+k+'</small><b>'+n+'</b></div>').join('')+
+ '</div><small>判断取可核验的阵营军令状。投票按首投和加投的原始选择，剔除弃票和代填。质疑按主动质疑、追查及质询的不同对象计。受限免评不计盟约。</small>'+
+ (v.fooled===null?'':'<p>伪装效果 · '+v.fooled+' 名盟军曾公开支持你或立状认你为盟军。这里只记公开行为，无法判断对方是否真信。</p>')+
+ '<p>武将技能 · '+esc(h.skill)+'　'+(me.skillUsed?'已发动'+(skill.hit==null?'':skill.hit?' · 命中':' · 未命中'):'未发动')+'</p>'+
+ '<p class="notice">'+v.tip+'</p>'+v.missed.map(m=>'<button data-action="select-day" data-day="'+m.day+'">第 '+m.day+' 日 · 投中同阵营出局者 '+esc(heroName(m.id))+'</button>').join('')+'</details>';
+}
+function replayMind(){
+ if(state.phase!=='ended'||!state.recap)return '';
+ const all=state.recap.tactics||[];
+ const seats=state.players.filter(p=>p.simulated||all.some(t=>t.actor===p.id));
+ if(!seats.length)return '';
+ const index=n=>Math.round(100/(1+Math.exp(-n/36)));
+ const name=id=>esc(heroName(id));
+ return '<details class="review-theatre mind-history"><summary>陪练决策回放 · 逐席查看</summary><p>金色行标出最终选择。盟军的条形图显示调整前的嫌疑，内应显示投票目标优先级。原始分经非线性换算到 0–100，50 为中性，不代表身份概率。</p>'+
+ seats.map(p=>{
+   const spy=p.faction==='spy',rows=all.filter(t=>t.actor===p.id),last=new Map();
+   return '<details class="brain"><summary>'+name(p.id)+' · '+(spy?'内应 / 目标优先级':'盟军 / 嫌疑')+'</summary>'+
+    (rows.map(t=>{
+      const entries=(t.assess||[]).map(([id,before,after])=>{
+        const n=index(spy?after:before),old=last.get(id);last.set(id,n);
+        const reasons=t.observations?.find(x=>x.id===id)?.reasons||[];
+        return {id,n,old,reasons,priority:index(after),evidence:t.observations?.find(x=>x.id===id)?.delta||0};
+      }).sort((a,b)=>b.n-a.n);
+      const selected=entries.find(e=>e.id===t.chosen),top=Math.max(...entries.map(e=>e.priority));
+      const record=state.voteHistory.find(v=>v.day===t.day);
+      const limits=t.round==='revote'?'加投只可选择入围者。':record?.duel?'搦战限定两名候选人。':'';
+      const message=selected?'<p class="mind-reason">'+(spy?'':('初始嫌疑 '+selected.n+' → '))+'最终优先级 '+selected.priority+'。'+limits+
+        (selected.priority===top?'该席位列最高优先级。':'陪练会在允许的候选中按性格和难度保留选择余地。')+'</p>':'';
+      const label={discussion:'军议',voting:'首投',revote:'加投'}[t.round]||'决策';
+      return '<div class="thought"><b>第 '+t.day+' 日 · '+label+'　'+(t.round==='discussion'?'提及':'投向')+name(t.chosen)+'</b>'+message+
+      (t.mind?'<p>'+esc(t.mind.name)+' · '+esc(t.mind.why)+'</p>':'')+
+      (t.theory?'<small>仍考虑 '+t.theory.count+' 种组合，首要推测为 '+t.theory.pair.map(name).join('、')+'</small>':'')+
+      entries.map(e=>'<div class="suspicion'+(e.id===t.chosen?' picked':'')+'"><span>'+name(e.id)+'</span><meter min="0" max="100" value="'+e.n+'"></meter><b>'+e.n+'</b><small>'+(e.old==null?'初见':e.old===e.n?'持平':(e.old<e.n?'↑':'↓')+Math.abs(e.n-e.old))+'</small></div>'+
+        (e.reasons.length?'<small>'+e.reasons.map(esc).join(' · ')+(e.evidence?'（观察修正 '+(e.evidence>0?'+':'')+e.evidence+' 原始分）':'')+'</small>':'')).join('')+'</div>';
+    }).join('')||'<p>本局没有该席的投票决策记录。</p>')+'</details>';
+ }).join('')+'</details>';
+}
 function recapPanel() {
   if (state.phase !== 'ended' || !state.recap?.nights.length) return '';
   const {nights, verdicts} = state.recap;
@@ -2124,7 +2195,7 @@ function recapPanel() {
     double && `挟令 · 曹操${double.finalTarget ? `投给${esc(heroName(double.finalTarget))}，计两票` : '弃票，未计票'}`].filter(Boolean);
   return `<section class="panel review" aria-label="终局复盘"><div class="panel-head"><h2>终局复盘</h2><span class="tiny muted">${nights.length} 夜 · ${verdicts.length} 份军令状</span></div>
     ${recapHighlights()}
-    ${honors()}
+    ${honors()}${reviewCard()}${replayMind()}
     ${postGameLinks()}${afterAction()}
     <div class="ledger-days" role="group" aria-label="选择复盘日期">${days}</div>
     ${branchPanel(vote)}

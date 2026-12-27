@@ -59,3 +59,12 @@ for(let count=2;count<=8;count++)test(count+' 真人混合桌 · 成绩与代管
  assert.equal(view().wins,1);assert.equal(view().wins,1);
  act(owner,'reset');assert.deepEqual(view(),{games:1,wins:1,losses:0});
 });
+
+const review=Function(app.slice(app.indexOf('function playerReview('),app.indexOf('function reviewCard('))+';return playerReview')();
+for(const forced of [true,false])for(const side of ['ally','spy'])for(const exempt of [true,false])
+test('复盘指标 · '+[forced,side,exempt].join('/'),()=>{
+ const board={players:[{id:'a',faction:side},{id:'b',faction:'ally'}],voteHistory:[{pacts:[{actor:'a',exempt,broken:true}],executed:'b',forced:forced?['a']:[],ballots:[{voter:'a',originalTarget:'b'}]}],recap:{verdicts:[]}};
+ const report=review(board,'a',[{intent:'protect',actor:'b',target:'a'}]);
+ assert.equal(report.missed.length,+(!forced&&side==='ally'));assert.equal(report.fooled,side==='spy'?1:null);
+ assert.equal(report.promises,exempt?'暂无样本':'0 / 1 · 0%');assert.equal(report.voted,forced?'暂无样本':side==='spy'?'1 / 1 · 100%':'0 / 1 · 0%');
+});
