@@ -1245,3 +1245,16 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .case-page small{display:block;color:#d2a66c}
 .case-page li{padding:8px 2px;border-bottom:1px solid #655337}
 .case-list:has(h2){display:block}
+
+.league,.watch-ledger{padding:12px;background:#151815;border:1px solid #91734a77;margin:12px 0}
+.league>div{display:grid;grid-template-columns:22px 1fr auto;gap:5px;border-bottom:1px solid #896d4438;padding:9px 0;word-break:break-all}
+.league strong,.league b,.watch-ledger h3,.latency{color:#deb878}
+.ready-line{display:flex;gap:4px}
+.ready-line i{flex:1;background:#292925;text-align:center;color:#ac9a7a;font:15px/30px var(--kai)}
+.ready-line .present{background:#27473b;color:#cbf5d9}
+.watch{max-width:860px;margin:auto;overflow-wrap:anywhere}
+@media(orientation:landscape) and (max-height:520px){
+ .wrap .topbar{position:static}.wrap .top-actions{display:flex;flex-wrap:wrap}
+ .layout{display:block}.main-stack,.side-stack{position:static;max-height:none}
+ .war-dock{bottom:2px} .war-dock button{min-height:36px}
+}

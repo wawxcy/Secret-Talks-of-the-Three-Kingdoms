@@ -46,3 +46,16 @@ for(let i=0;i<30;i++)test('残局唯一解 · '+cases(i).title,()=>{
  assert.equal(new Set(x.options).size,x.options.length);assert(!JSON.stringify(x).includes('undefined'));
  assert(g.ALL_HEROES.some(h=>h.name===x.hero));assert(x.hint&&x.explain);
 });
+
+for(let count=2;count<=8;count++)test(count+' 真人混合桌 · 成绩与代管',()=>{
+ const r=g.createAutoRoom('房主'),owner=r.players[0],act=(p,type,x={})=>g.action(r,{player:p},{type,...x});
+ for(let i=1;i<count;i++)g.addPlayer(r,'将'+i);
+ act(owner,'configure',{options:{talk:90,vote:35,effects:'short',level:'hard',watch:true,proxy:true}});
+ act(owner,'fillBots');assert.equal(r.players.filter(p=>!p.simulated).length,count);
+ assert.equal(r.smartBots,true);assert.equal(r.difficulty,'hard');
+ for(const p of r.players.slice(0,count))act(p,'ready',{ready:true});
+ const view=()=>g.serialize(r,{player:owner}).players[0].table;
+ assert.equal(view().games,0);r.phase='ended';r.winner=owner.faction;
+ assert.equal(view().wins,1);assert.equal(view().wins,1);
+ act(owner,'reset');assert.deepEqual(view(),{games:1,wins:1,losses:0});
+});

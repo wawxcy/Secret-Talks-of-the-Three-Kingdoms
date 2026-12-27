@@ -4,7 +4,7 @@ const root = $('#app');
 const currentRules = '0.4';
 const solo = !!roomClient.solo;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let tracking=null;
+let tracking=null,roundTrip=null;
 let session = null, state = null, info = {addresses: []};
 let entryTab = 'create', seats = [], busy = false, polling = false, connected = true;
 let actorId = '', hostReveal = false, secretReveal = false, ballotDay = null;
@@ -703,7 +703,9 @@ async function refresh() {
   const active = session;
   polling = true;
   try {
+    const sentAt=Date.now();
     const next = await roomClient.read(active);
+    if(active===session&&!solo)roundTrip=Math.max(0,Date.now()-sentAt);
     if (active === session && !busy) receive(next);
   } catch (error) {
     if (active !== session || busy) return;
@@ -749,7 +751,7 @@ function header(inRoom = false) {
   const version = esc(info.version || currentRules);
   const mode = inRoom && state.auto ? (state.practice ? '单人练习' : isOwner() ? '房主玩家' : '玩家席') : solo ? '单人试玩' : inRoom ? (isHost() ? '主持席' : '玩家席') : '群雄会盟';
   return `<header class="topbar"><div class="brand"><div class="seal">密议</div><div><div class="brand-name">三国密议</div><div class="brand-sub">THE COUNCIL OF EIGHT</div></div></div>
-    <div class="top-actions"><span class="tag">${mode} · V${version}</span>
+    <div class="top-actions"><span class="tag">${mode} · V${version}</span>${inRoom&&!solo?'<small class="latency" id="ping">测速中</small>':''}
     <button class="secondary small sfx-btn${muted ? ' muted-off' : ''}" data-action="toggle-sfx" aria-pressed="${!muted}" title="${muted ? '开启氛围音效' : '关闭氛围音效'}">${muted ? '静音' : '音效'}</button>
     ${inRoom && state.you && state.dealId && !isHost() && !['reading','ended'].includes(state.phase)?'<button class="small secondary book-opener" data-action="book">军情簿</button>':''}
     ${inRoom&&state.chat&&!['reading','lobby'].includes(state.phase)?'<button class="secondary small" data-action="dispatch">传书'+unreadDispatch()+'</button>':''}
@@ -2401,6 +2403,8 @@ function renderGame() {
   reelFrames=[];
   if(reelTimer!=null){clearInterval(reelTimer);reelTimer=null}
   if (!state) return;
+  const previousTools=$('.wrap')?.dataset?.step===state.stepId&&state.stepId&&!document.hidden&&!state.timerPausedAt?
+   ['.kit','.accord','.say-free','.field-skill'].map(k=>[k,$(k)?.open,Array.from($(k)?.querySelectorAll?.('select')||[],s=>s.value)]):[];
   $('#point-menu')?.remove();
   const {phase, code, players, gameNo, day, winner} = state;
   if(state.spectator){root.innerHTML=watchTable();return}
@@ -2422,7 +2426,7 @@ function renderGame() {
   const mood = lobby ? 'lobby' : phase === 'ended' ? 'ended' : ['night','reading'].includes(phase) ? 'night' : ['voting','diaochan','balance','revote','rescue'].includes(phase) ? 'vote' : 'day';
   const moodBadge = mood === 'night' ? '<span class="mood-pill night">烛火营帐 · 夜</span>' : mood === 'day' ? '<span class="mood-pill day">八将议事 · 昼</span>' : mood === 'vote' ? '<span class="mood-pill vote">锁票决断</span>' : '';
   const focus = document.activeElement, focusId = focus?.dataset.field, selectedActor = focus?.id === 'actor-select';
-  root.innerHTML = `<div class="wrap" data-speed="${pace}" data-lite="${lite||state.options?.effects==='off'||state.options?.effects==='short'}" data-mood="${mood}">${header(true)}<div id="offline" class="notice danger-note" role="status" hidden>连接中断，正在找回原席位。<button class="small" data-action="retry">立即重连</button></div>
+  root.innerHTML = `<div class="wrap" data-step="${esc(state.stepId)}" data-speed="${pace}" data-lite="${lite||state.options?.effects==='off'||state.options?.effects==='short'}" data-mood="${mood}">${header(true)}<div id="offline" class="notice danger-note" role="status" hidden>连接中断，正在找回原席位。<button class="small" data-action="retry">立即重连</button></div>
     ${mood==='night'?'<div class="night-watch" aria-hidden="true"><i></i><b class="flame"></b><b class="fireflies"></b></div>':''}
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
     <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
@@ -2431,6 +2435,13 @@ function renderGame() {
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
+  for(const [key,open,values] of previousTools){
+    const panel=$(key);if(!panel||!open)continue;
+    panel.open=true;
+    if(key==='.kit'||key==='.say-free')panel.querySelectorAll('select').forEach((s,i)=>{
+      if(values[i]&&[...s.options].some(o=>o.value===values[i]))s.value=values[i];
+    });
+  }
   if(state.options?.ordered&&phase==='discussion'){
     const id=state.council?.floor;
     if(id&&state.you&&state.you.id!==id)for(const b of root.querySelectorAll('[data-action="speak"],[data-action="propose"],[data-action="question"],[data-action="debate"],[data-action="cite-send"]')){
@@ -2461,8 +2472,9 @@ function updateClock() {
       : state.timerPausedAt ? '主持人已暂停' : !left ? '等待主持人推进' : '阶段参考计时';
   }
   $('#offline').hidden = connected;
-  $('#connection').textContent = solo ? soloNote() : connected ? '● 服务已连接' : '● 连接中断，正在重连';
+  $('#connection').textContent = solo ? soloNote() : connected ? '● 服务已连接'+(roundTrip==null?'':' · '+roundTrip+' ms') : '● 连接中断，正在重连';
   $('#connection').classList.toggle('bad', !connected);
+  if($('#ping'))$('#ping').textContent=!connected?'重连中':roundTrip==null?'测速中':roundTrip+' ms';
 }
 function rules() {
   const legacy = state?.rulesVersion === '0.2';
@@ -2993,18 +3005,32 @@ function qrCode(url){
   return '<details class="scan"><summary>扫码入席</summary><svg width="192" role="img" aria-label="本桌邀请二维码" shape-rendering="crispEdges" viewBox="-4 -4 '+(n+8)+' '+(n+8)+'" style="background:white"><path fill="black" d="'+path+'"/></svg></details>';
  }catch{return ''}
 }
+function tableLeague(){
+ const rows=state.players.filter(p=>p.table?.games).sort((a,b)=>b.table.wins-a.table.wins||a.table.losses-b.table.losses||a.seat-b.seat);
+ if(!rows.length)return '';
+ return '<section class="league"><h3>本桌战榜</h3><small>按胜场排序 · 离席后不保留</small>'+rows.map((p,i)=>'<div><b>'+(i+1)+'</b><span>'+esc(p.name)+(p.simulated&&!p.proxy?' · AI':'')+'</span><strong>'+p.table.wins+' 胜 '+p.table.losses+' 负</strong></div>').join('')+'</section>';
+}
+function spectatorReview(){
+ if(state.phase!=='ended')return '';
+ const who=id=>id?esc(heroName(id)):'弃票';
+ return '<section class="watch-ledger"><h2>终局复盘 · '+(state.winner==='spy'?'内应':'盟军')+'胜</h2>'+state.voteHistory.map(v=>{
+ const night=state.recap?.nights?.find(x=>x.day===v.day);
+ const line=r=>r.ballots.map(b=>who(b.voter)+' → '+who(b.finalTarget)+(b.weight===2?' ×2':'')).join('　');
+ return '<h3>第 '+v.day+' 日</h3>'+(night?'<p>夜袭 '+who(night.target)+' · '+(night.saved?'平安':who(night.escort||night.target)+'出局')+'</p>':'')+'<p>首投　'+line(v)+'</p>'+(v.revote?'<p>加投　'+line(v.revote)+'</p>':'')+'<b>'+(v.executed?who(v.executed)+'出局':'无人出局')+'</b>';
+ }).join('')+'</section>';
+}
 function watchTable(){
  const name=id=>esc(person(id)?.name||'');
  return '<main class="panel watch"><button data-action="home">离开观战</button><h2>观战 · '+esc(state.phaseName)+'</h2><p>只读席 · '+state.players.length+' / 8 人</p>'+
  state.players.map(p=>'<p>'+p.seat+' 席 · '+name(p.id)+' '+esc(state.heroes.find(h=>h.id===p.heroId)?.name||'')+(p.alive?'':' · 出局')+(p.faction?(p.faction==='ally'?' · 盟军':' · 内应'):'')+'</p>').join('')+
- '<h3>公开军议</h3>'+[...(state.council?.speeches||[]),...state.chat.messages].map(m=>'<p>'+name(m.actor)+'　'+esc(m.text||'')+'</p>').join('')+logsPanel()+'</main>';
+ spectatorReview()+tableLeague()+'<h3>公开军议</h3>'+ [...(state.council?.speeches||[]),...state.chat.messages].map(m=>'<p>'+name(m.actor)+'　'+esc(m.text||'')+'</p>').join('')+logsPanel()+'</main>';
 }
 function management(){
  if(solo||state.practice||allDemo())return '';
  const lobby=state.phase==='lobby',o=state.options,manage=isOwner()||isHost();
  const notes=state.players.filter(p=>p.proxy||p.offline).map(p=>esc(p.name)+(p.proxy?' · 临时代管':' · 离线')).join('，');
- return '<section class="panel room-options"><h3>本桌约定</h3><p>'+(state.locked?'口令入席':'凭令入席')+' · '+(o?.watch?'允许观战':'谢绝观战')+' · '+(o?.proxy?'离线 60 秒代管':'断线等候')+'</p>'+
- (o?'<p>军议 '+o.talk+' 秒 · 投票 '+o.vote+' 秒 · '+(o.ordered?'依次发言':'自由发言')+'</p>':'')+
+ return '<section class="panel room-options">'+(lobby?'<h3>准备进度 · '+state.players.filter(p=>p.ready).length+'/8</h3><div class="ready-line">'+Array.from({length:8},(_,i)=>'<i class="'+(state.players[i]?.ready?'present':'')+'">'+(i+1)+'</i>').join('')+'</div>':'')+(lobby||state.phase==='ended'?tableLeague():'')+'<h3>本桌约定</h3><p>'+(state.locked?'口令入席':'凭令入席')+' · '+(o?.watch?'允许观战':'谢绝观战')+' · '+(o?.proxy?'离线 60 秒代管':'断线等候')+'</p>'+
+ (o?'<p>陪练 · '+({easy:'入门',normal:'标准',hard:'困难',genius:'天纵奇才'})[o.level]+'　军议 '+o.talk+' 秒 · 投票 '+o.vote+' 秒 · '+(o.ordered?'依次发言':'自由发言')+'</p>':'')+
  (o?.ordered&&state.council?.floor?'<strong>轮到 '+esc(person(state.council.floor)?.name)+' 发言</strong>':'')+
  (notes?'<p>'+notes+'</p>':'')+(lobby&&manage?'<button data-action="setup-room">房间设置</button>':'')+
  (lobby&&!manage?'<button data-action="depart">退出席位</button>':'')+

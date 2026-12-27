@@ -379,6 +379,11 @@ function reportWatch(r,ballots){
  tell(getPlayer(r,w.actor),r,'隔岸观火 · '+w.ids.map(id=>heroTitle(r,id)).join('与')+(a&&a===b?'同投一人。':'未同投一人。'));
 }
 
+function tableScore(room,p){
+ const finished=room.phase==='ended'&&!!room.winner;
+ const games=(p.tableGames||0)+Number(finished),wins=(p.tableWins||0)+Number(finished&&p.faction===room.winner);
+ return {games,wins,losses:games-wins};
+}
 function clearRound(room) {
   room.weather=null;room.omens=[];
   room.scheme=null;
@@ -1154,6 +1159,7 @@ function meetingSettings(room,x){
  room.options={talk:x.talk,vote:x.vote,watch:x.watch===true,proxy:x.proxy===true&&!!room.auto,ordered:x.ordered===true,effects:x.effects,level:x.level};
  room.watchKey=room.options.watch?room.watchKey||token():null;
  room.difficulty=x.level;
+ if(room.auto)room.smartBots=true;
  room.durations.discussion=x.talk;room.durations.voting=x.vote;room.durations.revote=x.vote;
  for(const p of room.players)if(!p.simulated||p.proxy){p.lobbyReady=false;p.seenAt=Date.now()}
  room.history=[];
@@ -3124,6 +3130,9 @@ function performAction(room, auth, data) {
         ensure(room.phase === 'ended', '自动主持房间需要等到终局再开');
       } else requireHost();
       checkpoint(room);
+      if(!room.practice&&room.phase==='ended')for(const p of room.players){
+        const {games,wins}=tableScore(room,p);p.tableGames=games;p.tableWins=wins;
+      }
       if(room.expedition||room.story){
         delete room.story;delete room.expedition;room.kits=false;room.lineup=null;room.events=null;room.difficulty='normal';
       }
@@ -3186,6 +3195,7 @@ function serialize(room, auth) {
   const votes = voteHistory(room);
   const players = room.players.map(player => ({
     id: player.id, seat: player.seat, name: player.name, simulated: player.simulated,
+    ...(!room.practice?{table:tableScore(room,player)}:{}),
     heroId: player.heroId, alive: player.alive,
     ...(player.proxy?{proxy:true}:{}),...(room.options&&player.seenAt&&Date.now()-player.seenAt>20000?{offline:true}:{}),
     ...(player.retired ? {retired:true} : {}),
