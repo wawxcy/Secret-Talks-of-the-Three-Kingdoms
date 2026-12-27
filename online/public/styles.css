@@ -1208,3 +1208,30 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 
 .say-free{margin:12px 0;padding:12px;background:#151e21;border:1px solid #94754966;border-radius:6px}
 .say-free summary{color:#eac68f;cursor:pointer}.say-free input,.say-free select{width:100%;margin:8px 0}.say-free label{display:block;margin-top:6px}
+
+.contours,.bust,.bust i,.bust svg,.bust em{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.contours{opacity:.39;fill:none;border-radius:50%;overflow:hidden}
+.bust{overflow:hidden;border-radius:inherit}
+.bust i{background-image:inherit;background-size:cover;background-position:center 15%;mask-image:linear-gradient(transparent 47%,black 65%)}
+.bust{background-image:inherit;background-position:inherit;background-size:inherit}
+.bust svg{transform-origin:0 72%;opacity:.82}
+.bust em{background:radial-gradient(ellipse at 12% 73%,#ffaf508a,transparent 67%);mix-blend-mode:screen;opacity:.38}
+@media(prefers-reduced-motion:no-preference){
+ .bust i{animation:breath18 4.3s ease-in-out var(--delay) infinite}
+ .bust svg{animation:silk18 3s ease-in-out var(--delay) infinite}
+ .bust em{animation:flame18 2.1s var(--delay) infinite alternate}
+ .speaking .bust{animation:focus18 .48s ease-out both}
+ @keyframes breath18{50%{translate:0 -1.5%}}
+ @keyframes silk18{50%{transform:rotate(3deg) translateY(-1.6%)}}
+ @keyframes flame18{30%{opacity:.16}54%{opacity:.49}78%{opacity:.27}}
+ @keyframes focus18{to{scale:1.055;filter:brightness(1.1)}}
+}
+
+.bust .face-cut{position:absolute;inset:0;width:100%;height:100%;border:none;border-radius:0;opacity:0;transition:opacity .35s}
+.speaking .bust .face-cut{opacity:1}
+.war-table .ring-seat .seat-face{overflow:hidden}
+.sealed-count{display:flex;justify-content:center;gap:5px;align-items:center;padding:10px;color:#e2c795;font-size:12px}
+.sealed-count i{width:clamp(14px,4vw,30px);aspect-ratio:1.45;border:1px solid #977551;border-radius:2px}
+.sealed-count .sealed{background:radial-gradient(circle,#9d2e23 19%,transparent 21%),linear-gradient(32deg,#bc9263,#f4d8a6)}
+.winner .victor{background:linear-gradient(#1f403e,#18302d);border-top:2px solid #d6b779}
+.spy-winner .victor{background:linear-gradient(#672f29,#331b1b)}

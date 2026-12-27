@@ -85,7 +85,16 @@ const score = (() => {
       active.loop=['overture','day','night'].includes(key);
       deadline=0;
     }
-    active.volume=volume(key==='night'?'ambient':key==='vote'?'effects':'music');
+    const targetGain=volume(key==='night'?'ambient':key==='vote'?'effects':'music');
+    if(changed&&key==='vote')sfx.play('final');
+    if(changed&&typeof requestAnimationFrame==='function'&&key!=='vote'){
+      const a=active,start=performance.now();
+      a.volume=0;
+      const fade=now=>{if(a!==active||muted||document.hidden)return;
+        const f=Math.min(1,Math.max(0,(now-start)/580));a.volume=f*volume(key==='night'?'ambient':'music');
+        if(f<1)requestAnimationFrame(fade)};
+      requestAnimationFrame(fade);
+    }else active.volume=targetGain;
     if (key==='vote' && (changed || Math.abs(deadline-left-active.currentTime)>.65)) {
       active.currentTime=Math.max(0,9.35-left);
       deadline=9.35;
@@ -241,7 +250,9 @@ const sfx = (() => {
     play(kind) {
       if (muted) return;
       try {
-        if (kind === 'drum') { impact(125, 46, 0.55, 0.16, 0); impact(96, 40, 0.5, 0.12, 0.22); }
+        if(kind==='speaker')pluck(494,.26,.024);
+        else if(kind==='final'){impact(90,42,.36,.11,0);impact(92,40,.44,.09,.24)}
+        else if (kind === 'drum') { impact(125, 46, 0.55, 0.16, 0); impact(96, 40, 0.5, 0.12, 0.22); }
         else if (kind === 'chime') { bell(523.25, 0.95, 0.07, 0); bell(659.25, 1.1, 0.06, 0.11); bell(783.99, 1.25, 0.055, 0.22); }
         else if(kind==='bamboo'){whoosh(800,2700,1.8,0.19,0.04,0);for(let i=0;i<6;i++)impact(600-i*30,170,.05,.02,i*.038);impact(136,70,.22,.09,.24)}
         else if (kind === 'paper') { whoosh(1600, 4200, 1.4, 0.12, 0.055, 0); }
@@ -257,7 +268,13 @@ const sfx = (() => {
     skill(heroId, hit = true) {
       if (muted) return;
       try {
-        if (heroId === 'lv') {
+        const tuning={xiang:784,xun:523,huang:330,jia:147,sun:220,zhou:587,guo:440,zhao:392}[heroId];
+        if(tuning){
+          pluck(tuning,.78,.075);bell(tuning*1.5,.68,.04,.14);
+          if(['huang','xiang'].includes(heroId))whoosh(480,3800,2,.32,.09,.06);
+          else if(['jia','sun'].includes(heroId))impact(128,45,.4,.08,.13);
+          else pluck(tuning*2,.42,.054,.24);
+        }else if (heroId === 'lv') {
           // 吕布搦战：重战鼓 + 方天画戟破空双啸 + 金铁清鸣
           impact(140, 44, 0.55, 0.18, 0);
           whoosh(460, 4200, 4.2, 0.28, 0.11, 0.02);
@@ -1134,6 +1151,11 @@ function floorText({actor, line}) {
     <p>${esc(message)}</p>
     <div class="floor-tools">${browse ? `<button data-action="speech-prev" aria-label="上一条发言">‹</button><small>${list.indexOf(line)+1} / ${list.length}</small><button data-action="speech-next" aria-label="下一条发言">›</button>` : ''}${askButton(line)}</div>`;
 }
+function movingPortrait(id,seat){
+ if(reducedMotion.matches||!faceOrder.includes(id))return '';
+ const cloth={zhuge:'#9bbdb6',cao:'#792e28',lv:'#cb3421',diao:'#d38394',guan:'#285745',zhang:'#423423',liu:'#76865b',sima:'#48648a',sun:'#583668',huang:'#be8733',xiang:'#d43a2a',jia:'#705684',xun:'#6aada3',zhao:'#6e95b2',zhou:'#c73724',guo:'#6a7c9c'}[id];
+ return '<span class="bust" aria-hidden="true" style="--delay:-'+seat*.62+'s;--silk:'+cloth+'"><i></i>'+expression(id,true)+'<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path fill="var(--silk)" d="M0 50 Q15 58 31 83 L54 100H0Z"/><path fill="none" stroke="#ecc37e" stroke-width=".8" d="M0 54 Q15 61 28 86 M0 57 Q11 61 23 86"/></svg><em></em></span>';
+}
 function councilTable() {
   const view = floorView();
   const mine=state.players.findIndex(p=>p.id===state.you?.id);
@@ -1147,14 +1169,14 @@ function councilTable() {
       : contender ? (p.id === duel[0] ? '挑战者' : '应战者') : state.council.doubleVoter === p.id ? '挟令 ×2' : '';
     const canMark = !isHost() && !me && (notesVisible || !notes.size);
     return `<article class="hero-card ring-seat ${me?'self':''} ${called?'speaking':''} ${!p.alive?'dead':''} ${contender?'duel-candidate':duel?'duel-dim':''}" data-seat-id="${p.id}">
-      <button class="seat-face speech-avatar hero-${h.id} ${me?myFrame(h.name):''}" data-action="point" data-id="${p.id}" aria-label="点选${h.name}"></button>
+      <button class="seat-face speech-avatar hero-${h.id} ${me?myFrame(h.name):''}" data-action="point" data-id="${p.id}" aria-label="点选${h.name}">${p.alive?movingPortrait(h.id,p.seat):''}</button>
       <span class="seat-no">${p.seat}${me?' · 你':''}</span>
       ${badge ? `<small class="seat-badge">${badge}</small>` : ''}
       <div class="seat-caption"><b>${h.name}</b>${canMark ? `<button class="note-btn ${note?.cls||''}" data-action="cycle-note" data-id="${p.id}" aria-label="${h.name}私密笔记，${note?.label||'添加标记'}">${note?.label||'＋'}</button>` : ''}</div>
       <span class="seat-user" title="${esc(p.name)}">${esc(p.name)}</span>
     </article>`;
   }).join('');
-  return `<div class="war-table"><div class="map-disc" aria-hidden="true"><i></i></div>${seats}
+  return `<div class="war-table"><div class="map-disc" aria-hidden="true"><i></i><svg class="contours" viewBox="0 0 540 380" preserveAspectRatio="none"><path d="M-5 265 Q115 181 183 230 T325 159 T550 103" stroke="#74a6ae" stroke-width="13"/><path d="M-5 264 Q115 180 183 229 T325 158 T550 102" stroke="#b5d9cc" stroke-width="2"/><path stroke="#e1c887" stroke-dasharray="5 9" d="M96 101 L275 60 433 255 199 320Z"/><g fill="#b55335" stroke="#ffda97"><circle cx="96" cy="101" r="6"/><circle cx="433" cy="255" r="6"/></g></svg></div>${seats}
     <div class="floor" data-line="${view.line?.id || ''}">${floorText(view)}</div></div><div id="portraits">${spotlight(view)}</div>`;
 }
 function councilTools() {
@@ -1169,6 +1191,7 @@ function followFloor() {
   if (!el || !inCouncil() || el.matches(':focus-within')) return;
   const view = floorView();
   if (el.dataset.line === (view.line?.id || '')) return;
+  if(view.line&&!document.hidden&&!state.timerPausedAt&&state.options?.effects!=='off')sfx.play('speaker');
   el.dataset.line = view.line?.id || '';
   el.innerHTML = floorText(view);
   const stage=$('#portraits');if(stage)stage.innerHTML=spotlight(view);
@@ -2403,7 +2426,7 @@ function renderGame() {
     <section class="status-strip"><div><span class="eyebrow">${gameNo && !lobby ? 'ROUND ' + String(gameNo).padStart(2,'0') : 'THE COUNCIL'} / ${state.practice ? '单人练习' : solo ? '单人演示' : '房间 ' + code}</span>
     <h1 class="phase-title">${esc(state.phaseName)}${moodBadge}</h1><div class="phase-sub">${description}</div></div>
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
-    ${result}${winner&&reviewAllowed(state)?ratingPanel():''}${storyPanel()}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
+    ${voting()?'<div class="sealed-count" aria-label="本轮投票进度">'+alive().map(p=>'<i class="'+(p.voted?'sealed':'')+'"></i>').join('')+'<span>已封票 '+alive().filter(p=>p.voted).length+' / '+alive().length+'</span></div>':''}${result}${winner&&reviewAllowed(state)?ratingPanel():''}${storyPanel()}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
     <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
