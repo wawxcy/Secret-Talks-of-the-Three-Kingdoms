@@ -110,7 +110,7 @@ for(const h of g.ALL_HEROES)test('三组神态对应 '+h.name,()=>{
  const poses=['愤怒','冷笑','惊讶'].map(k=>portrait(h.id,k));
  assert(poses.every(x=>x.includes('mood-face')));assert.equal(new Set(poses).size,3);
 });
-const decisive=Function(app.slice(app.indexOf('function decidingBallots('))+';return decidingBallots')();
+const decisive=Function(app.slice(app.indexOf('function decidingBallots('),app.indexOf('function rulesPanel('))+';return decidingBallots')();
 test('关键票按票重计算并保护隐藏投票',()=>{
  const r={counts:{a:4,b:2},ballots:[{finalTarget:'a',weight:2,voter:'d'},{finalTarget:'a',weight:1,voter:'c'}]};
  assert.deepEqual([...decisive(r)],['d']);r.fog=true;assert.equal(decisive(r).size,0);r.fog=false;

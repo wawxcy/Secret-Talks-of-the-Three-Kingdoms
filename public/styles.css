@@ -1320,3 +1320,38 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .ring-seat.mentioned:not(.speaking){outline:2px solid #db8853;outline-offset:-3px}
 .wrap[data-mood=night] .board-panel:not(:hover){filter:saturate(.7)}
 @media(max-width:430px){.ballot-grid button{font-size:12px}.ballot-grid i{width:32px;height:32px}}
+
+
+/* 群英盛宴 */
+.edition{color:#f2d191;letter-spacing:.08em}
+.ink-banks{position:absolute;inset:54% -6% -10%;background:radial-gradient(ellipse at 26% 80%,#19272ce6,transparent 59%),radial-gradient(ellipse at 66% 77%,#acb1a849,transparent 54%);pointer-events:none}
+.dub{padding:10px;border-top:1px solid #a995663d;font-size:13px}
+.dub summary{cursor:pointer;color:#e2c285}
+.dub>div{padding:9px 0}.dub input{width:100%;max-width:235px;min-width:0}
+#mix-dialog .dub label{display:block;margin:8px 0}.dub output{display:block;color:#eec487;white-space:normal}
+.treaty-cue{position:fixed;z-index:60;pointer-events:none;inset:16% auto auto 50%;transform:translateX(-50%);width:max-content;max-width:94vw;padding:10px 23px;border-block:2px solid #dab779;background:linear-gradient(90deg,#132628bf,#163330,#132628bf);color:#ffdfa0;font:600 clamp(16px,4vw,22px) var(--kai);box-shadow:0 8px 25px #0006}
+.treaty-cue.ruptured{background:#581f1bea;color:#ffd3af}
+.wrap .hero-card.night-mark{outline:2px solid #ffca73;outline-offset:-2px;box-shadow:inset 0 0 32px #d58f2b66,0 0 16px #ffb15166}
+.night-mark .seat{color:#fff0aa}.night-mark .seat:after{content:" · 目标"}
+.wrap[data-mood=night] .board{background:radial-gradient(ellipse at 50% 16%,#8e603028,#0e131c45);border-radius:10px}
+.face-off.heated{background:linear-gradient(90deg,#812c203d,transparent 60%);border-inline-start:2px solid #b86847}
+.secret-talk[open] .talk-row:has(.talk-pair){background:linear-gradient(132deg,#181f20,#2d201c 58%,#121c1b);border-color:#b58a5680}
+.unfurled{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;max-width:690px;margin:13px auto;color:#e3dbb7}
+.unfurled span{padding:7px 1px;font-size:13px;background:#173231;border-block:1px solid #699889}.unfurled b{display:block;color:#aadac7;font-size:12px}
+.unfurled .enemy{background:#4a201c;border-color:#bc694e}.unfurled .enemy b{color:#ffc299}
+@media(max-width:650px){.unfurled{grid-template-columns:repeat(4,1fr)}}
+@keyframes passing-ink{to{transform:translate3d(6%,-7%,0) scale(1.15);opacity:.64}}
+@keyframes arrival{from{opacity:0;transform:translateY(12px) scale(.96)}}
+@keyframes camera-in{from{transform:scale(.88);filter:brightness(.72)}}
+@keyframes letter-opens{from{clip-path:inset(0 46%);opacity:.6}}
+@media(prefers-reduced-motion:no-preference){
+ .cover[data-lite=false] .ink-banks{animation:passing-ink 13s alternate infinite ease-in-out}
+ .seat-arrival{animation:arrival .38s ease-out}
+ .ready-print .card-status{animation:stamp .25s both}
+ .wrap[data-lite=false][data-speed=normal] .face-off>div:first-child i{animation:camera-in .46s ease-out both}
+ .wrap[data-lite=false][data-speed=normal] .secret-talk[open] .talk-pair{animation:letter-opens .44s ease-out both}
+ .wrap[data-lite=false][data-speed=normal] .unfurled span{animation:arrival .32s calc(var(--n)*70ms) both}
+ .wrap .ledger.revealing .vote-table tbody tr{animation-delay:var(--call)}
+ .wrap .ledger.revealing .vote-totals,.wrap .ledger.revealing .ledger-adjustment,.wrap .ledger.revealing .ledger-result-bar{animation-delay:calc(var(--verdict) + 90ms)}
+ .wrap .ledger.revealing .exile-seal{animation-delay:calc(var(--verdict) + 295ms)}
+}

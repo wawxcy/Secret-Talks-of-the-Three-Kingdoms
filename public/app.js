@@ -113,6 +113,7 @@ function showMix() {
   $('#mix-sliders').innerHTML=Object.entries(channels).map(([key,label])=>
     `<label>${label}<input type="range" min="0" max="100" value="${levels[key]}" data-mix="${key}"><output>${levels[key]}%</output></label>`).join('');
   $('#mix-sliders').insertAdjacentHTML('beforeend','<fieldset class="motion-settings"><legend>演出速度</legend>'+[['normal','标准'],['quick','快速'],['skip','跳过']].map(([k,t])=>'<button class="small" data-action="pace" data-id="'+k+'" aria-pressed="'+(pace===k)+'">'+t+'</button>').join('')+'<button class="small" data-action="lite" aria-pressed="'+lite+'">低性能模式</button></fieldset>');
+  $('#mix-sliders').insertAdjacentHTML('beforeend',pactAudioSettings());
   if(!$('#mix-dialog').open)$('#mix-dialog').showModal();
 }
 document.addEventListener('input',event=>{
@@ -380,10 +381,10 @@ const voice = (() => {
   function getAudio(key) {
     if (typeof window.Audio !== 'function') return null;
     if (!pool.has(key)) {
-      const src = (typeof VOICE_ASSETS !== 'undefined' && VOICE_ASSETS[key]) || `/audio/voices/${key}.mp3`;
+      const src = pactAudio(key)?.src || (typeof VOICE_ASSETS !== 'undefined' && VOICE_ASSETS[key]) || `/audio/voices/${key}.mp3`;
       const a = new window.Audio(src);
       a.preload = 'auto';
-      a.volume = volume('voices');
+      a.volume = voiceLevel(key);
       pool.set(key, a);
     }
     return pool.get(key);
@@ -414,9 +415,9 @@ const voice = (() => {
     const start = () => {
       if (muted || document.hidden) return;
       try {
-        current = a;
+        current = a; current.mixKey=key;
         a.currentTime = 0;
-        a.volume = volume('voices');
+        a.volume = voiceLevel(key);
         const p = a.play();
         if (p?.catch) p.catch(() => {});
       } catch {}
@@ -427,7 +428,7 @@ const voice = (() => {
   function playing(key) {
     return !!current && current === pool.get(key) && !current.paused && !current.ended;
   }
-  return {preload, play, stop, playing, adjust(){ if(current)current.volume=volume('voices'); }};
+  return {preload, play, stop, playing, forget(key){stop();pool.delete(key)}, adjust(){ if(current)current.volume=voiceLevel(current.mixKey); }};
 })();
 
 // Presentation stays outside #app: unrelated room updates cannot restart the scene.
@@ -587,6 +588,7 @@ $('#confirm-ok').onclick = () => finishConfirm(true);
 $('#confirm-dialog').addEventListener('cancel', () => finishConfirm(false));
 
 function conceal() {
+  $('.treaty-cue')?.remove();
   const talks=$('.secret-talk');if(talks)talks.open=false;
   const kit=$('details.kit');if(kit)kit.open=false;
   $('.bamboo-strip')?.remove();
@@ -649,12 +651,12 @@ function receive(next) {
   if (newTally) {
     revealTallyId = next.council.tallyId;
     clearTimeout(revealTimer);
-    const rows = (next.lastVote?.revote || next.lastVote)?.ballots?.length || 6;
-    revealTimer = setTimeout(() => { revealTallyId = null; renderGame(); }, rows * 150 + 700);
+    const plan=callOrder(next.lastVote?.revote||next.lastVote,pace);
+    revealTimer = setTimeout(() => { revealTallyId = null; renderGame(); }, plan.end+700);
   }
   if(live && !reducedMotion.matches && prev?.dealId===next.dealId){
-    if(next.lastVote?.pacts?.some(p=>p.broken)&&!prev?.lastVote?.pacts)sfx.play('drum');
-    if(next.council?.pacts?.some(p=>p.status==='sealed'&&!prev?.council?.pacts?.some(q=>q.id===p.id&&q.status==='sealed')))sfx.play('wood');
+    const event=pactChange(prev,next);
+    if(event)pactCue(event);
   }
   if(next.dealId!==prev?.dealId){silenced.clear();seenDispatch=null}
   if(next.phase!==prev?.phase)$('#dispatch')?.remove();
@@ -665,6 +667,10 @@ function receive(next) {
   try{trackReview(next,now)}catch{recordFault('storage')}
   state = next;
   renderGame();
+  if(live&&!reducedMotion.matches&&next.phase==='lobby'&&prev?.phase==='lobby')for(const p of next.players){
+    const prior=prev.players.find(old=>p.id===old.id);
+    if(!prior||p.ready&&!prior.ready)document.querySelector('[data-seat-id="'+p.id+'"]')?.classList.add(prior?'ready-print':'seat-arrival');
+  }
   if(live&&prev?.dealId===next.dealId&&next.day===prev?.day)fieldEffects(prev,next);
   if($('#intel-book')?.open)openBook();
   if($('#dispatch')?.open)showDispatch();
@@ -794,7 +800,7 @@ function footer() {
 function roomParam() { return solo ? '' : (new URLSearchParams(location.search).get('room') || '').toUpperCase(); }
 const arrow = '<svg aria-hidden="true" width="28" height="14" viewBox="0 0 28 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 7h25l-6-6m6 6-6 6"/></svg>';
 function renderSolo() {
-  root.innerHTML = `<div class="cover" data-lite="${lite}"><div class="cover-portrait" aria-hidden="true">${campSky()}</div>
+  root.innerHTML = `<div class="cover" data-lite="${lite||pace==='skip'}"><div class="cover-portrait" aria-hidden="true">${campSky()}<div class="ink-banks"></div></div>
     <div class="cover-shell">${header()}
       <main class="cover-content">
         <div class="brush-kicker">运筹帷幄 <i></i> 逐鹿中原</div>
@@ -816,7 +822,7 @@ function renderSolo() {
           <div class="camp-small"><button data-action="friends-help">好友开房</button><button data-action="create-duel">吕布搦战</button><button data-action="create-demo">人工主持</button></div>
         </div>
       </main>
-      <footer class="cover-footer"><span>单人练习 <i></i> 七席陪练</span><span>单人试玩 · V${esc(info.version)}</span></footer>
+      <footer class="cover-footer"><span>单人练习 <i></i> 七席陪练</span><span class="edition">群雄聚首 · V${esc(info.version)}</span></footer>
     </div></div>`;
 }
 const roomPass='<label class="field">临时房间口令（可选）<input name="password" type="password" minlength="4" maxlength="48" autocomplete="off" placeholder="4 至 48 位，请勿复用账号密码"></label>';
@@ -1200,7 +1206,7 @@ function spotlight({actor,line}){
  const called=origin&&line.respondsTo;
  const excerpt=called?line.text:(origin||line).text;
  const proof=evidence||((called||line.topic)&&origin?.text!==excerpt?origin?.text:null);
- return '<div class="face-off'+(pair?' crossed':'')+'">'+side(actor,fierce)+'<div><small>'+(line.feeling?esc(line.feeling)+' · ':'')+(line.topic?'舌战 · 第 '+line.round+' 轮':line.citation?'帐前对质':pair?'两席交锋':'主将陈词')+'</small><p>'+esc(excerpt.slice(0,120))+'</p>'+(proof?'<small class="proof-strip">原话 · '+esc(proof.slice(0,80))+'</small>':'')+'</div>'+(pair?side(opponent,!fierce):'')+'</div>';
+ return '<div class="face-off'+(fierce?' heated':'')+(pair?' crossed':'')+'">'+side(actor,fierce)+'<div><small>'+(line.feeling?esc(line.feeling)+' · ':'')+(line.topic?'舌战 · 第 '+line.round+' 轮':line.citation?'帐前对质':pair?'两席交锋':'主将陈词')+'</small><p>'+esc(excerpt.slice(0,120))+'</p>'+(proof?'<small class="proof-strip">原话 · '+esc(proof.slice(0,80))+'</small>':'')+'</div>'+(pair?side(opponent,!fierce):'')+'</div>';
 }
 function floorText({actor, line}) {
   const p = person(actor);
@@ -1516,7 +1522,7 @@ function board() {
     const noteVal = canNote && notesVisible ? (notes.get(p.id) || '') : '';
     const noteInfo = NOTE_META[noteVal];
     const noteBar = canNote && (notesVisible || !notes.size) ? `<div class="note-row"><span class="note-hint">私密笔记</span><button type="button" class="note-btn ${noteInfo ? noteInfo.cls : ''}" data-action="cycle-note" data-id="${p.id}">${noteInfo ? noteInfo.label : '+ 标记'}</button></div>` : '';
-    return `<article class="hero-card ${!p.alive ? 'dead' : ''} ${me ? 'self' : ''} ${speaker ? 'speaking' : ''} ${doubled ? 'double-active' : ''} ${focus} ${artClass}" data-seat-id="${p.id}" style="--hero-color:${h?.color || '#b7aa88'}">
+    return `<article class="hero-card ${!p.alive ? 'dead' : ''} ${me ? 'self' : ''} ${speaker ? 'speaking' : ''} ${doubled ? 'double-active' : ''} ${focus} ${artClass} ${markedNight(p.id)?'night-mark':''}" data-seat-id="${p.id}" style="--order:${p.seat};--hero-color:${h?.color || '#b7aa88'}">
       <span class="seat">${number} / ${role || (p.simulated ? 'DEMO' : 'SEAT')}</span><span class="card-status ${lobby && !p.ready ? 'pending' : ''}">${status}</span>
       ${canPoint(p)?'<button class="point-grid" data-action="point" data-id="'+p.id+'">点选</button>':''}<div class="glyph" aria-hidden="true">${h ? '' : '将'}</div><h3 class="hero-name">${h?.name || '待亮将'}${doubled ? '<span class="double-badge">挟令 ×2</span>' : ''}</h3>
       <div class="player-name">${esc(p.name)}${me ? '<span class="own-indicator">· 你</span>' : ''}</div>
@@ -2323,13 +2329,13 @@ function votingResult() {
 
   const changed = adjustment();
   const secondVotes = new Map(runoff?.ballots.map(ballot => [ballot.voter, ballot.finalTarget]));
-  const pivotal=decidingBallots(runoff||vote);
+  const pivotal=decidingBallots(runoff||vote),calls=callOrder(runoff||vote,pace);
   const isRevealing = !!revealTallyId && current && state.council?.tallyId === revealTallyId && !reviewing && !reducedMotion?.matches;
   const rows = (vote.fog&&runoff?runoff.ballots.map(b=>({voter:b.voter})):vote.ballots).map((ballot, idx) => {
     const voter = person(ballot.voter);
     const target = vote.swap ? ballot.originalTarget : ballot.finalTarget;
     const weight = ballot.weight === 2 ? `<span class="ledger-weight">${ballot.finalTarget ? '挟令 ×2' : '挟令未计票'}</span>` : '';
-    return `<tr class="${pivotal.has(ballot.voter)?'swing':''}" style="--row:${idx}">
+    return `<tr class="${pivotal.has(ballot.voter)?'swing':''}" style="--row:${idx};--call:${calls.times[idx]||0}ms">
       <th scope="row">${heroName(ballot.voter)}${pivotal.has(ballot.voter)?'<small class="pivotal">关键票</small>':''}<small>${esc(voter?.name)}</small></th>
       <td>${vote.fog||ballot.masked?'暂隐':choice(target, vote.forced?.includes(ballot.voter))}${vote.swap ? '' : weight}</td>
       ${vote.swap ? `<td class="${target !== ballot.finalTarget ? 'changed' : ''}">${choice(ballot.finalTarget)}${weight}</td>` : ''}
@@ -2342,7 +2348,7 @@ function votingResult() {
   `).join('');
   const replayLiu = vote.saved ? `<button type="button" class="replay-chip" data-action="replay-skill" data-kind="liu" data-day="${esc(vote.day)}">回看共患难</button>` : '';
   const replayDiao = vote.diaochan ? `<button type="button" class="replay-chip" data-action="replay-skill" data-kind="diao" data-day="${esc(vote.day)}">回看离间</button>` : '';
-  return `<section class="panel ledger${isRevealing ? ' revealing' : ''}" style="--rows:${vote.ballots.length}" aria-label="军议票簿">
+  return `<section class="panel ledger${isRevealing ? ' revealing' : ''}" style="--rows:${vote.ballots.length};--verdict:${calls.end}ms" aria-label="军议票簿">
     <div class="panel-head">
       <h2>军议票簿</h2>
       <div class="ledger-tools">${isRevealing ? '<button type="button" class="replay-chip" data-action="skip-reveal">立即展开全部</button>' : ''}${!reviewing && publicDays.length > 1 ? `<div class="ledger-days" role="group" aria-label="查看日期">${days}</div>` : `<span class="tag">第 ${esc(vote.day)} 日</span>`}</div>
@@ -2546,7 +2552,7 @@ function renderGame() {
   const description = lobby ? `入席 ${players.length} / 8 · 已准备 ${players.filter(p => p.ready).length} / 8` : phase === 'reading' ? '私下查看身份与技能 · 读牌不限时' : `第 ${day} ${phase === 'night' ? '夜' : '日'} · ${alive().length} 人存活 · ${winner ? '一起复盘' : state.auto ? `你在 ${person(state.you.id).seat} 号席` : '由主持人推进'}`;
   const victors = winner ? players.filter(p=>p.faction===winner).map(p=>
     `<span class="victor"><i class="speech-avatar hero-${p.heroId}"></i>${esc(heroName(p.id))}</span>`).join('') : '';
-  const result = winner ? `<div class="winner ${winner === 'spy' ? 'spy-winner' : ''}"><span class="eyebrow">${winner==='ally'?'晨光破雾 · 营门重开':'暗旗易帜 · 大营失守'}</span><h2>${winner === 'ally' ? '盟军获胜' : '内应获胜'}</h2><div class="tiny">${winner === 'ally' ? '内应已经全部出局。' : '内应人数已达到或超过盟军。'}全部阵营已公开，可以一起复盘。</div><div class="victors">${victors}</div>${winningMoment()}${decisionTrace()}</div>` : '';
+  const result = winner ? `<div class="winner ${winner === 'spy' ? 'spy-winner' : ''}"><span class="eyebrow">${winner==='ally'?'晨光破雾 · 营门重开':'暗旗易帜 · 大营失守'}</span><h2>${winner === 'ally' ? '盟军获胜' : '内应获胜'}</h2><div class="tiny">${winner === 'ally' ? '内应已经全部出局。' : '内应人数已达到或超过盟军。'}全部阵营已公开，可以一起复盘。</div><div class="victors">${victors}</div>${finalRoster(players)}${winningMoment()}${decisionTrace()}</div>` : '';
   const noteToggle = !isHost() && !lobby && !winner && notes.size
     ? `<button type="button" class="secondary small" data-action="toggle-notes">${notesVisible ? '隐蔽我的笔记' : '显示我的笔记'}</button>` : '';
   const circle = inCouncil() && !gridMode;
@@ -2651,6 +2657,7 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('change', event => {
   const el = event.target;
+  if(el.dataset?.dub)return importPactDub(event);
   if(['branch-round','branch-voter'].includes(el.id))return updateBranch(true);
   if (el.id === 'actor-select') { actorId = el.value; return renderGame(); }
   const key = el.dataset.field;
@@ -2658,6 +2665,7 @@ document.addEventListener('change', event => {
   if (!key || !actor()) return;
   const f = currentForm();
   f[key] = el.type === 'checkbox' ? el.checked : el.value;
+  if(state.phase==='night')markNight();
   if (key === 'voteTarget')refreshBallot(f.voteTarget);
   if (key === 'orderKind' && !orderTargets(f.orderKind, actor().id).includes(f.orderTarget)) f.orderTarget = '';
   if (key === 'intent') f.speakTarget = '';
@@ -2667,6 +2675,8 @@ document.addEventListener('click', async event => {
   const b = event.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const type = b.dataset.action;
+  if(type==='pact-preview')return pactCue(b.dataset.id,true);
+  if(type==='pact-clear'){try{localStorage.removeItem('miyi.dub.'+b.dataset.id);voice.forget(b.dataset.id);showMix()}catch{toast('本机存储不可用')}return}
   if(type==='cases')return caseMenu();
   if(type==='case-open')return openCase(Number(b.dataset.n));
   if(type==='analysis-open')return analysisDialog();
@@ -2738,7 +2748,7 @@ document.addEventListener('click', async event => {
   if (type === 'career') return showCareer(b.dataset.filter);
   if (type === 'close-career') return $('#career-dialog').close();
   if (type==='mix') return showMix();
-  if (type==='close-mix') return $('#mix-dialog').close();
+  if (type==='close-mix') {voice.stop();return $('#mix-dialog').close()}
   if (type !== 'toggle-sfx') { sfx.warm(); voice.preload(); }
   if (type === 'skip-duel') return closeDuel();
   if (type === 'replay-duel') return playDuel(true);
@@ -3740,4 +3750,72 @@ function refreshBallot(id){
  if(!preview)return;
  preview.textContent=id?heroName(id):'弃票';
  for(const b of document.querySelectorAll('.ballot-grid button'))b.setAttribute('aria-pressed',String(id===b.dataset.id));
+}
+
+
+// 群英盛宴。音量表以每轨实测均方电平为依据，强音衰减，弱音保留峰值余量。
+function voiceLevel(key){
+ const mean={cao:-28.3,defense19:-18.7,diao_hit:-19.4,diao_miss:-21.8,doubt19:-20,guan:-25.5,guo:-17.3,huang:-31,jia:-20.3,liu:-25.4,lv:-24.8,sima:-26.1,sun:-18.1,xiang:-29.6,xun:-19.4,zhang:-22.2,zhao:-17.4,zhou:-17.6,zhuge:-24.3};
+ return Math.min(1,volume('voices')*Math.min(1.48,10**((-23-(mean[key]??-23))/20)));
+}
+function pactChange(prev,next){
+ if(!prev||next.dealId!==prev.dealId||prev.day!==next.day||next.spectator)return '';
+ if(next.lastVote?.pacts?.some(p=>p.broken&&!prev.lastVote?.pacts?.some(q=>q.id===p.id&&q.actor===p.actor&&q.broken)))return 'betray20';
+ if(next.council?.pacts?.some(p=>p.status==='sealed'&&!prev.council?.pacts?.some(q=>q.id===p.id&&q.status==='sealed')))return 'pledge20';
+ return '';
+}
+function pactLine(key){return key==='pledge20'?'好，一言为定。':'原来如此。'}
+function pactAudio(key){
+ if(!['pledge20','betray20'].includes(key))return null;
+ try{
+  const a=JSON.parse(localStorage.getItem('miyi.dub.'+key));
+  if(a?.ms>=250&&a.ms<=5000&&typeof a.src==='string'&&a.src.length<=370000&&/^data:audio\/(wav|mpeg|ogg|mp4|x-wav|webm);base64,[A-Za-z0-9+/=]+$/.test(a.src))return a;
+ }catch{}
+ return null;
+}
+function pactAudioSettings(){
+ return '<details class="dub"><summary>结盟与背约 · 本机配音</summary><p>导入与字幕一致的音频，最长 5 秒、256 KB。仅存当前浏览器，不进入战报。</p>'+
+ ['pledge20','betray20'].map(k=>'<div><b>'+(k==='pledge20'?'结盟':'背约')+' · '+pactLine(k)+'</b><label>选择录音<input type="file" data-dub="'+k+'" accept="audio/*"></label><button class="small" data-action="pact-preview" data-id="'+k+'">'+(pactAudio(k)?'试听配音':'试听音效')+'</button>'+(pactAudio(k)?'<button class="small" data-action="pact-clear" data-id="'+k+'">清除</button>':'')+'</div>').join('')+'<output role="status"></output></details>';
+}
+async function importPactDub(e){
+ const el=e.target,key=el.dataset?.dub,file=key&&el.files?.[0];if(!file)return;
+ const msg=$('.dub output');
+ try{
+  if(!['pledge20','betray20'].includes(key)||file.size>262144||!/^audio\/(wav|mpeg|ogg|mp4|x-wav|webm)$/.test(file.type))throw Error();
+  const decoder=new OfflineAudioContext(1,1,24000);
+  const sample=await decoder.decodeAudioData(await file.arrayBuffer());
+  if(sample.duration<.25||sample.duration>5)throw Error();
+  const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file)});
+  if(!el.isConnected||!$('#mix-dialog').open)return;
+  localStorage.setItem('miyi.dub.'+key,JSON.stringify({src,ms:Math.round(sample.duration*1000)}));
+  voice.forget(key);showMix();$('.dub').open=true;$('.dub output').textContent='已保存在本机，可试听。';
+ }catch{msg.textContent='未保存。请检查存储空间，选择 0.25 至 5 秒、256 KB 以内的 MP3 或 WAV。'}
+ el.value='';
+}
+function pactCue(key,preview=false){
+ if(document.hidden)return;
+ const clip=pactAudio(key),ok=key==='pledge20';
+ sfx.play(ok?'wood':'drum');
+ if(clip)voice.play(key,0);
+ if(preview){$('.dub output').textContent=pactLine(key)+(muted?'（当前静音）':'');return}
+ document.querySelector('.treaty-cue')?.remove();
+ const cue=document.createElement('div');cue.className='treaty-cue'+(ok?'':' ruptured');cue.setAttribute('role','status');
+ cue.textContent=(ok?'结盟':'背约')+'　「'+pactLine(key)+'」';
+ document.body.append(cue);setTimeout(()=>cue.remove(),Math.max(clip?.ms||0,pace==='quick'?950:1900));
+}
+function callOrder(round,speed){
+ const swing=decidingBallots(round),quick=speed==='quick',times=[];let end=0;
+ for(const b of round?.ballots||[]){times.push(end);end+=quick?85:swing.has(b.voter)?460:180}
+ return {times,end};
+}
+function markedNight(id){
+ if(state?.phase!=='night'||!(secretReveal||hostReveal))return false;
+ const f=currentForm();
+ return (f.useSkill&&[f.target1,f.target2,f.target3].includes(id))||f.attackTarget===id;
+}
+function markNight(){
+ for(const c of document.querySelectorAll('[data-seat-id]'))c.classList.toggle('night-mark',!!markedNight(c.dataset.seatId));
+}
+function finalRoster(players){
+ return '<div class="unfurled">'+players.map((p,i)=>'<span style="--n:'+i+'" class="'+(p.faction==='spy'?'enemy':'')+'">'+esc(heroName(p.id))+'<b>'+(p.faction==='spy'?'内应':'盟军')+'</b></span>').join('')+'</div>';
 }

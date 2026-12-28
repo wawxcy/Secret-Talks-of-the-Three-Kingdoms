@@ -59,7 +59,7 @@ async function screen(room, player = null, {reducedMotion = false, localStorage,
     '#skill-kicker': skillKicker, '#skill-title': skillTitle, '#skill-quote': skillQuote,
     '#skill-call': skillCall, '#skill-skip': skillSkip,
     '#confirm-cancel': {}, '#confirm-title': {}, '#confirm-text': {}};
-  const document = {hidden: false, addEventListener, querySelector: selector => nodes[selector] ?? null};
+  const document = {hidden: false, addEventListener, querySelectorAll: () => [], querySelector: selector => nodes[selector] ?? null};
   let offline = false;
   const currentPlayer = () => player && game.authenticate(room, player.token).player;
   const roomClient = {

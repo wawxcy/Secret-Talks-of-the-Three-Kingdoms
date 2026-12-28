@@ -71,3 +71,27 @@ function relationship(i){
 }
 for(const [i,h] of g.ALL_HEROES.entries())test('回应关系与隐私 '+h.name,()=>{for(let j=0;j<4;j++)relationship(i+16*j)});
 if(process.argv.includes('--dialogue'))for(let i=0;i<300000;i++)relationship(i);
+
+
+const app20=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/app.js'),'utf8');
+function ui20(names,context={}){
+ const src=names.map(n=>{const i=app20.indexOf('function '+n+'(');assert(i>=0);return app20.slice(i,app20.indexOf('\n}',i)+2)}).join('\n');
+ return Function(...Object.keys(context),src+'\nreturn {'+names.join(',')+'}')( ...Object.values(context));
+}
+const {callOrder,pactChange}=ui20(['decidingBallots','callOrder','pactChange']);
+const single={counts:{b:2,c:1},ballots:[{voter:'a',finalTarget:'b'},{voter:'b',finalTarget:'c'},{voter:'c',finalTarget:'b'}]};
+test('关键票停顿且末票后才宣判',()=>assert.deepEqual(callOrder(single),{times:[0,460,640],end:1100}));
+test('快速唱票不延长关键票',()=>assert.equal(callOrder(single,'quick').end,255));
+test('大雾不以停顿暴露票向',()=>assert.equal(callOrder({...single,fog:true}).end,540));
+test('隐藏单票也不暗示结果',()=>assert.equal(callOrder({...single,ballots:[{masked:true},...single.ballots]}).end,720));
+test('唱票跳过空记录',()=>assert.equal(callOrder(null).end,0));
+const pact={id:'a',status:'sealed'},pledged={day:1,dealId:'x',council:{pacts:[pact]}},before={day:1,dealId:'x'},broken={...pledged,lastVote:{pacts:[{id:'a',actor:'q',broken:true}]}};
+test('签约只播一次',()=>{assert.equal(pactChange(before,pledged),'pledge20');assert.equal(pactChange(pledged,pledged),'')});
+test('背约只播一次',()=>{assert.equal(pactChange(pledged,broken),'betray20');assert.equal(pactChange(broken,broken),'')});
+test('观战与跨局不播报',()=>{for(const f of [{spectator:true},{day:2},{dealId:'y'}])assert.equal(pactChange(before,{...broken,...f}),'')});
+test('配音来源拒绝外链、非音频或超长内容',()=>{
+ for(const v of [{src:'https://example.invalid/a.mp3',ms:400},{src:'data:text/html;base64,YQ==',ms:300},{src:'data:audio/mpeg;base64,YQ==',ms:5001}]){
+ const {pactAudio}=ui20(['pactAudio'],{localStorage:{getItem:()=>JSON.stringify(v)}});assert.equal(pactAudio('pledge20'),null)}
+});
+test('分轨静音和增益上限',()=>{for(const v of [0,.6,1]){const {voiceLevel}=ui20(['voiceLevel'],{volume:()=>v});assert(voiceLevel('huang')<=1);assert(voiceLevel('guo')<=v);assert(voiceLevel('huang')>=v)}});
+test('收起密信不保留技能目标高亮',()=>{for(const shown of [true,false]){const {markedNight}=ui20(['markedNight'],{state:{phase:'night'},currentForm:()=>({useSkill:true,target1:'a',attackTarget:'b'}),secretReveal:shown,hostReveal:false});assert.equal(markedNight('a'),shown);assert.equal(markedNight('b'),shown)}});
