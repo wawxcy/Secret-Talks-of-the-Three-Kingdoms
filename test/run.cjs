@@ -18,3 +18,4 @@ require('./next.test.cjs');
 require('./heroes17.test.cjs');
 
 require('./shadow18.test.cjs');
+require('./cross19.test.cjs');

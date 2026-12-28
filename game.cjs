@@ -1939,9 +1939,14 @@ function smartSpeeches(room) {
     }
     const scores = botSuspicion(room, bot);
     const choices = (room.council.duel || [...scores.keys()]).filter(id => id !== bot.id);
+    const mistake=bot.faction==='ally'&&!challenged&&crossCheck(room,bot,speeches).find(s=>s.id===bot.id);
     const disputed = choices.find(id => earlierConflict(room, id) && scores.get(id) >= 0);
     const target = disputed || pickByScore(choices, scores);
     if (!target) break;
+    if(mistake){
+      const ask=nature(bot,room.day).attack>=4?'你先把今日的票说清。':'可否说说你今日的判断？';
+      say(bot,{target,text:mistake.reason+title(target)+'，'+ask,stance:0});continue;
+    }
     const n = title(target);
     const record = voteHistory(room).at(-1);
     const ballot = (record?.revote || record)?.ballots.find(b => b.voter === target);
@@ -2587,7 +2592,39 @@ function ruse(room,bot,pact){
  return null;
 }
 // Evaluate changes of position from public statements and completed ballots only.
-function scrutiny(room,bot,scores,statements){
+// Only sealed history and the observer's own reports enter this chain.
+function crossCheck(room,bot,lines=[]){
+ const notes=[],live=living(room),past=voteHistory(room);
+ const add=(id,delta,reason)=>notes.push({id,delta,reason});
+ for(const day of room.councilHistory||[]){
+  if(day.day>=room.day)continue;
+  const tally=past.find(v=>v.day===day.day);
+  if(!tally||tally.fog)continue;
+  for(const b of tally.ballots){
+   if(b.masked||!b.originalTarget||tally.forced?.includes(b.voter))continue;
+   const claim=day.lines.findLast(s=>s.actor===b.voter&&s.target===b.originalTarget&&s.stance);
+   if(!claim)continue;
+   const name=heroTitle(room,b.originalTarget),out=room.players.find(p=>p.id===b.originalTarget&&!p.alive);
+   if(bot.faction==='ally'&&b.voter===bot.id&&out?.faction==='ally'&&claim.stance>0){
+    add(bot.id,0,'第'+day.day+'日我疑过并投了'+name+'，如今他已亮明盟军，我收回判断。');
+    continue;
+   }
+   if(!live.some(p=>p.id===b.voter))continue;
+   if(claim.stance<0&&lines.some(s=>s.actor===b.voter&&s.target===b.originalTarget&&s.stance<0)){
+    add(b.voter,nature(bot,room.day).vigilance,'第'+day.day+'日保过'+name+'又投他，今天却再度作保。');
+   }
+   if(out?.faction==='ally'&&claim.stance>0&&day.lines.some(s=>s.actor===bot.id&&s.target===out.id&&s.stance>0&&s.respondsTo===claim.id&&claim.id))
+    add(b.voter,2,'第'+day.day+'日我跟着他怀疑'+name+'，已证实误判，降低对转述的信任。');
+  }
+ }
+ if(bot.faction==='spy'){
+  const heat=new Set(lines.filter(s=>s.target===bot.id&&s.stance>0).map(s=>s.actor)).size;
+  const prior=past.findLast(v=>v.day<room.day)?.ballots.filter(b=>!b.masked&&b.originalTarget===bot.id).length||0;
+  add(bot.id,0,'暴露风险 · 上次首投收到'+prior+'票，今日被'+heat+'人质疑。');
+ }
+ return notes;
+}
+function scrutiny(room,bot,scores,statements,chain=crossCheck(room,bot,statements)){
  const notes=new Map(),traits=TRAITS[bot.heroId], ledger=voteHistory(room);
  function mark(id,weight,reason){
   if(!scores.has(id))return;
@@ -2595,6 +2632,11 @@ function scrutiny(room,bot,scores,statements){
   const entry=notes.get(id);
   if(entry.reasons.includes(reason))return;
   entry.reasons.push(reason);entry.delta+=weight;
+ }
+ for(const x of chain)if(x.id!==bot.id)mark(x.id,x.delta,x.reason);
+ for(const report of room.botMemory?.[bot.id]||[]){
+  if(report.skill==='guo'||(report.skill==='guan'&&report.saved))
+   mark(report.target,0,'本人收到确切情报，优先于转述和猜测');
  }
  const pressure=new Map();
  for(const line of statements){
@@ -2739,7 +2781,10 @@ function smartVote(room, bot, options) {
    scores.set(plan.target,310);mind={name:ploy,why:'同伴已被多人指控，投他换取信任'};
   }
   for(const s of statements)if(s.peer&&scores.has(s.peer)&&Math.abs(scores.get(s.peer))<90)scores.set(s.peer,scores.get(s.peer)+2);
-  const observations=scrutiny(room,bot,scores,statements);
+  const chain=crossCheck(room,bot,statements);
+  const observations=scrutiny(room,bot,scores,statements,chain);
+  const selfNote=chain.find(x=>x.id===bot.id);
+  if(selfNote)mind={name:mind?.name||(bot.faction==='spy'?'审时度势':'改判'),why:[mind?.why,selfNote.reason].filter(Boolean).join(' ')};
   const theory=deductions(room,bot,prior,scores);
   const nonSelf = options.filter(id => id !== bot.id);
   if (!nonSelf.length) return options[0];
@@ -3261,7 +3306,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  feintPlan,scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  crossCheck,feintPlan,scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner
