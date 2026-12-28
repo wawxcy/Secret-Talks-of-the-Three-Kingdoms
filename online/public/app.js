@@ -19,7 +19,7 @@ const voting = () => ['voting', 'revote'].includes(state.phase);
 const alive = () => state.players.filter(p => p.alive);
 const actor = () => isHost() ? (hostReveal && state.host.details.find(p => p.id === actorId)) : state?.you;
 const heroName = id => getHero(person(id)?.heroId)?.name || person(id)?.name || '未知席位';
-const hasOrders = () => state?.rulesVersion === currentRules;
+const hasOrders = () => state?.rulesVersion === currentRules && state.preset!=='beginner';
 const allDemo = () => isHost() && state.players.length === 8 && state.players.every(p => p.simulated);
 const activeDuel = () => ['discussion','intrigue','voting','diaochan','balance','defense','revote','rescue'].includes(state?.phase) && state.council?.duel;
 const scene = $('#duel-scene');
@@ -795,7 +795,8 @@ function renderSolo() {
         <div class="brush-kicker">运筹帷幄 <i></i> 逐鹿中原</div>
         <h1 class="cover-title">三国密议<span class="small-seal">八席</span></h1>
         <div class="cover-pair">六名盟军 <span>与</span> 两名内应</div>
-        <p>夜听风声，昼辨人心。<br>问清他的立场，再投出你的放逐票。</p>
+        <p>军帐里混入了两名内应。<br>夜里用计，白天听辩，投票找出他们。</p>
+        <button class="small first-road" data-action="learn">初次入席 · 跟着演练学一局</button>
         <div class="cover-actions command-hall">
           ${roomClient.marchInfo?.()?'<button class="resume-solo" data-action="march-load">逐鹿中原 · 继续征战</button>':''}
           ${seats.length ? '<button class="resume-solo" data-action="resume" data-index="0">继续上局</button>' : ''}
@@ -918,7 +919,7 @@ function targetFields(type, f) {
     ${two ? `<label class="field"><span>第二名目标</span><select data-field="target2">${optionList(ids, f.target2)}</select></label>` : ''}${type==='threeOthers'?`<label class="field"><span>第三名目标</span><select data-field="target3">${optionList(ids,f.target3)}</select></label>`:''}</div>`;
 }
 function skillInfo(h, used) {
-  return `<div class="skill-heading"><div class="skill-emblem">${h.glyph}</div><div><div class="skill-title">${h.skill}</div><div class="tiny muted">${h.name} · ${used ? '本局已用' : '全局限一次'}</div></div></div><p class="skill-description">${esc(h.text)}</p>`;
+  return `<div class="skill-heading"><div class="skill-emblem">${h.glyph}</div><div><div class="skill-title">${h.skill}</div><div class="tiny muted">${h.name} · ${used ? '本局已用' : '全局限一次'}</div></div></div><p class="skill-description">${esc(h.text)}</p>${skillTutor(h)}`;
 }
 function messages(a) {
   return a.messages.map(m => {
@@ -1087,6 +1088,7 @@ function freeInquiry(){
  return state.weather?.key==='beacon'&&!state.council.speeches.some(s=>s.actor===state.you.id&&s.freeQuestion);
 }
 function treaties(){
+ if(state.preset==='beginner')return '';
  if(state.phase!=='discussion')return '';
  const me=state.you?.id, can=person(me)?.alive&&!state.timerPausedAt;
  const pacts=state.council.pacts||[],f=currentForm(),kind=f.pactKind||'ally';
@@ -1471,7 +1473,7 @@ function actorActions(a, p, h) {
     const saving = h.id === 'liu';
     return `<h3>${saving ? '共患难 · 是否替死' : '离间 · 选票已锁定'}</h3>
       ${saving ? `<div class="notice">${esc(label(state.lastVote.candidate))} 即将被放逐，阵营尚未公开。</div>` : ''}
-      <p class="skill-description">${esc(h.text)}</p>${targetFields(h.type, f)}
+      <p class="skill-description">${esc(h.text)}</p>${skillTutor(h)}${targetFields(h.type, f)}
       <div class="button-row"><button class="primary" data-action="use-skill">${saving ? '代其出局' : '发动离间'}</button><button class="secondary" data-action="skip-skill">跳过并保留技能</button></div>`;
   }
   return '';
@@ -2557,7 +2559,7 @@ function renderGame() {
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
     ${voting()?'<div class="sealed-count" aria-label="本轮投票进度">'+alive().map(p=>'<i class="'+(p.voted?'sealed':'')+'"></i>').join('')+'<span>已封票 '+alive().filter(p=>p.voted).length+' / '+alive().length+'</span></div>':''}${result}${winner&&reviewAllowed(state)?ratingPanel():''}${storyPanel()}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
-    <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?lineupPanel()+weatherSettings():weatherCard()}${main}</div>
+    <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?rulesPanel()+lineupPanel()+weatherSettings():weatherCard()+beginnerGuide()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
   for(const [key,open,values] of previousTools){
     const panel=$(key);if(!panel||!open)continue;
@@ -2841,6 +2843,7 @@ document.addEventListener('click', async event => {
     case 'rewind':return send({type,index:Number(b.dataset.index)});
     case 'kits':return send({type,on:!state.kits});
     case 'releasePact':return send({type,id:b.dataset.id,answer:b.dataset.answer});
+    case 'preset':return send({type,preset:b.dataset.id},'规则已更新，请重新准备');
     case 'events':return send({type,mode:b.dataset.mode,keys:Array.from(document.querySelectorAll('.omen-pool input:checked'),e=>e.value)},'已调整玩法');
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
     case 'answerScheme':return send({type,id:b.dataset.id,accept:b.dataset.answer==='yes'});
@@ -2957,6 +2960,8 @@ document.addEventListener('click', async event => {
     if (!f.attackTarget || !f.executor) return toast('请选择目标和执行者');
     return send({type:'attack', ...acting, attackTarget:f.attackTarget, executor:f.executor, expectedAttackRevision:f.attackRevision}, '已提交团队选择');
   }
+  if (type === 'submit-vote'&&state.preset==='beginner'&&(!f.voteTarget||f.voteTarget===a.id))
+    return ask('核对选票',f.voteTarget?'你选择了自己。确认投自己一票吗？':'没有选择武将。确认弃票吗？',{type:'vote',...acting,target:f.voteTarget||null});
   if (type === 'submit-vote') { sfx.play('wood'); return send({type:'vote', ...acting, target:f.voteTarget || null}, '选票已提交，锁定前可以修改'); }
   if (type === 'declare') {
     const data = {type, ...acting, kind:f.orderKind, target:f.orderKind === 'abstain' ? null : f.orderTarget};
@@ -3037,7 +3042,7 @@ function teach(step){
 function canPoint(p){return !!state.you&&p.alive&&!['ended','lobby','reading'].includes(state.phase)}
 function commandBar(){
  if(!state.you||['reading','lobby','ended'].includes(state.phase))return '';
- const links=[...(state.you.card&&!state.you.card.spent&&state.phase==='discussion'?[['.kit','锦囊']]:[]),['.board-panel','席位'],['.private-panel','密令'],['#action-panel',voting()?'投票':'行动'],['.statement','发言'],...(state.phase==='discussion'&&person(state.you.id)?.alive?[[ '.secret-talk','密谈']]:[]),['.diplomacy','盟约'],['.speeches','军议'],['.ledger','票簿']];
+ const links=[...(state.you.card&&!state.you.card.spent&&state.phase==='discussion'?[['.kit','锦囊']]:[]),['.board-panel','席位'],['.private-panel','密令'],['#action-panel',voting()?'投票':'行动'],['.statement','发言'],...(state.preset!=='beginner'&&state.phase==='discussion'&&person(state.you.id)?.alive?[[ '.secret-talk','密谈']]:[]),['.diplomacy','盟约'],['.speeches','军议'],['.ledger','票簿']];
  return '<nav class="war-dock" aria-label="军议快捷栏">'+links.filter(([key])=>inCouncil()||!['.statement','.diplomacy','.speeches'].includes(key)).map(([key,title])=>'<button data-action="jump" data-id="'+key+'">'+title+'</button>').join('')+'<button data-action="book">军情簿</button></nav>';
 }
 function jumpPanel(key){
@@ -3225,6 +3230,7 @@ function askGeneral(id){
 }
 
 function schemePanel(a,p){
+ if(state.preset==='beginner')return '';
  if(!p.alive||a.faction!=='spy'||!['night','discussion'].includes(state.phase))return '';
  const peer=alive().find(x=>x.id!==a.id&&a.wolfTeam.includes(x.id)),q=a.scheme;
  const ids=alive().map(x=>x.id).filter(id=>!a.wolfTeam.includes(id));
@@ -3250,7 +3256,7 @@ function schemePanel(a,p){
 }
 
 function weatherSettings(){
- if(!state.eventList||state.training?.mission)return '';
+ if(!state.eventList||state.training?.mission||['beginner','standard'].includes(state.preset))return '';
  const mode=state.events.mode,keys=state.events.keys;
  const options=Object.entries(state.eventList).map(([key,[name,text]])=>'<label><input type="checkbox" value="'+key+'" '+(keys.includes(key)?'checked':'')+'> '+name+'<small>'+text+'</small></label>').join('');
  return '<section class="panel weather-setup"><h3>秘密锦囊 · '+(state.kits?'已启用':'未启用')+'</h3><p>每席一张，军议时使用。无懈可击自动生效。</p>'+(isHost()||isOwner()?'<button data-action="kits">'+(state.kits?'关闭':'开启')+'锦囊</button>':'')+'<h3>战场风云 · '+({classic:'经典模式',storm:'风云模式',tides:'纵横六变',custom:'自定义'})[mode]+'</h3><p class="tiny">每局最多两次，不重复。六变包含大雾、加辩、密使、限时、质询与解约。单人挑战沿用原关卡规则。</p>'+
@@ -3619,6 +3625,7 @@ function openCase(n){
 boot();
 
 function whisperPanel(){
+ if(state.preset==='beginner')return '';
  const ended=state.phase==='ended',me=state.you?.id;
  if(!ended&&(state.phase!=='discussion'||!me||!person(me)?.alive))return '';
  const rows=(state.whispers||[]).filter(t=>ended||t.day===state.day);
@@ -3638,6 +3645,7 @@ function whisperPanel(){
 }
 
 function strategyPanel(){
+ if(['standard','beginner'].includes(state.preset))return '';
  const me=state.you?.id;
  if(!me||state.phase!=='discussion'||!person(me)?.alive||myTurns().some(s=>s.intent==='stratagem')||myTurns().length>=state.turnLimit)return '';
  const names={report:'传称查出内应',frame:'引用昨日首投，怀疑借刀杀人',feign:'示好套取情报',cut:'断交并主张放逐',shield:'以名誉反向担保',bait:'诱使对方今夜对我用技'};
@@ -3652,4 +3660,23 @@ function decidingBallots(round){
  if(!lead||total<=second)return result;
  for(const b of round.ballots||[])if(b.finalTarget===lead&&total-(b.weight??1)<=second)result.add(b.voter);
  return result;
+}
+
+function rulesPanel(){
+ if(state.training?.mission||state.expedition||state.story)return '';
+ const selected=state.preset||'custom';
+ const rules={beginner:['新手','只用武将技、发言和投票。自动主持配入门陪练。'],standard:['标准','加上军令状、盟约和私下密谈。'],strategy:['谋略','再加虚实计、锦囊与纵横六变。'],custom:['自定义','沿用自由规则，可单独开关锦囊和事件。']};
+ return '<section class="panel preset-panel"><h3>本局规则 · '+rules[selected][0]+'</h3><p>'+rules[selected][1]+'</p>'+
+ ((isOwner()||isHost())?'<div class="preset-grid">'+Object.entries(rules).map(([k,[name]])=>'<button data-action="preset" data-id="'+k+'" aria-pressed="'+(k===selected)+'">'+name+'</button>').join('')+'</div>':'')+'</section>';
+}
+function skillTutor(h){
+ if(state?.preset!=='beginner')return '';
+ const info=galleryHeroes.find(g=>g.id===h.id);
+ const tip=i=>String(info?.tips?.[i]||h.text).replaceAll('军令状','公开表态').replaceAll('立状','表态').replaceAll('盟约','承诺');
+ return '<details class="study"><summary>怎样用好「'+esc(h.skill)+'」</summary><p>盟军 · '+esc(tip(0))+'</p><p>内应 · '+esc(tip(1))+'</p></details>';
+}
+function beginnerGuide(){
+ if(state.preset!=='beginner'||state.phase==='ended')return '';
+ const glossary={夜袭:'两名内应一起选一席，指定一人执行。',放逐:'白天投票，得票最高者可能出局。',加投:'最高票相同时，听完自辩再从候选人中投一次。',胜负:'内应全部出局，盟军获胜。存活内应达到存活盟军人数，内应获胜。'};
+ return '<section class="panel orientation"><b>新手指引 · '+esc(({reading:'私下查看身份',night:'先确认个人行动，再核对团队选择',discussion:'点一位武将，问他为何这样判断',voting:'点头像选人，还需确认投票',revote:'只能从候选人中选'})[state.phase]||state.phaseName)+'</b><div>'+Object.entries(glossary).map(([k,v])=>'<details><summary>'+k+'</summary>'+v+'</details>').join('')+'</div></section>';
 }

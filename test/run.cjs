@@ -19,3 +19,5 @@ require('./heroes17.test.cjs');
 
 require('./shadow18.test.cjs');
 require('./cross19.test.cjs');
+
+require('./gather20.test.cjs');

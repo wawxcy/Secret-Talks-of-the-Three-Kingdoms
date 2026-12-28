@@ -684,6 +684,18 @@ const WEATHER={
  beacon:['烽火连营','今日首次点将质询不占发言名额。'],
  renew:['盟书重订','双人盟约可提出一次解约，双方同意后免除履约义务。']
 };
+const simpleRules=r=>r.preset==='beginner'&&!r.mission&&!r.story&&!r.expedition;
+function selectRules(r,preset){
+ ensure(r.phase==='lobby'&&!r.story&&!r.expedition&&!r.mission&&['beginner','standard','strategy','custom'].includes(preset),'请在自由开局前选择规则');
+ r.preset=preset;
+ r.kits=preset==='strategy';
+ eventsConfig(r,r.kits?'tides':'classic');
+ if(r.auto){
+  r.smartBots=true;
+  r.difficulty=preset==='beginner'?'easy':'normal';
+  if(r.options)r.options.level=r.difficulty;
+ }
+}
 function eventsConfig(room,mode,keys){
  ensure(room.phase==='lobby'&&['classic','storm','custom','tides'].includes(mode),'请在准备阶段选择玩法');
  const pool=mode==='custom'?keys:mode==='classic'?[]:mode==='tides'?TIDES:Object.keys(WEATHER).slice(0,8);
@@ -1811,7 +1823,7 @@ function smartDiscussion(room) {
   // 2. 有把握的演示席公开立军令状，为桌面提供可追问线索（每日最多 2 人）
   if (!hasDeclarations(room)) return;
   const entries = [];
-  const available = bots.filter(p => !room.declarations.some(d => d.actor === p.id));
+  const available = simpleRules(room)?[]:bots.filter(p => !room.declarations.some(d => d.actor === p.id));
   for (const bot of shuffle(available)) {
     if (entries.length >= 2) break;
     const others = living(room).filter(p => p.id !== bot.id).map(p => p.id);
@@ -1846,7 +1858,7 @@ function smartDiscussion(room) {
   }
   if (entries.length) declare(room, entries);
   smartSpeeches(room);
-  initiative(room,bots);
+  if(!simpleRules(room))initiative(room,bots);
   if(room.kits&&room.phase==='discussion')botCards(room,bots);
   // The challenged ally decides for himself. A public invitation can also come from another ally.
   const bait=room.council.speeches.find(s=>s.lure && s.actor!==lv?.id && s.target!==lv?.id);
@@ -2266,7 +2278,7 @@ function questionsFor(room,id){
  if(vote)items.push({key:'vote',target:vote.finalTarget,text:'第'+prev.day+'日你为何'+(vote.finalTarget?'投了'+heroTitle(room,vote.finalTarget):'弃票')+'？'});
  const support=now.concat(past).find(s=>publicPosition(s)<0);
  if(support)items.push({key:'support',target:support.target,text:'你说「'+support.text+'」现在仍愿替'+heroTitle(room,support.target)+'担保吗？'});
- items.push({key:'night',text:'昨夜有何行动，可愿当众说明？'},{key:'pledge',text:'今天愿意立军令状表明票向吗？'});
+ items.push({key:'night',text:'昨夜有何行动，可愿当众说明？'});if(!simpleRules(room))items.push({key:'pledge',text:'今天愿意立军令状表明票向吗？'});
  return items;
 }
 function interrogate(room,p,{target,key}){
@@ -3132,7 +3144,13 @@ function performAction(room, auth, data) {
     ensure(actor, '请选择一个玩家席位');
     return actor;
   };
+  if(simpleRules(room))ensure(!['declare','demoDeclare','whisper','propose','answerPact','releasePact','stratagem','scheme','answerScheme'].includes(data.type),'新手局只开放技能、发言与投票');
+  if(room.preset==='standard'&&!room.mission)ensure(data.type!=='stratagem','标准局未开启虚实计');
+  if(['kits','events'].includes(data.type))ensure(!['beginner','standard'].includes(room.preset),'请先选择谋略或自定义模式');
   switch (data.type) {
+    case 'preset':
+      if(room.auto)requireOwner();else requireHost();
+      return selectRules(room,data.preset);
     case 'lineup':
       if(room.auto)requireOwner();else requireHost();
       return setLineup(room,data.mode,data.ids);
@@ -3204,7 +3222,7 @@ function performAction(room, auth, data) {
       requireOwner();
       ensure(room.practice&&room.phase==='lobby','每日挑战仅限单人准备阶段');
       const daily=dailyChallenge();
-      room.mission=daily.mission;room.daily=daily;room.lineup=null;
+      room.preset=null;room.mission=daily.mission;room.daily=daily;room.lineup=null;
       room.difficulty=daily.difficulty;room.smartBots=true;return;
     }
     case 'practiceSettings':
@@ -3214,7 +3232,7 @@ function performAction(room, auth, data) {
       ensure(typeof data.mission === 'string' && (!data.mission || Object.hasOwn(MISSIONS, data.mission)), '无效挑战');
       room.difficulty = data.difficulty;
       room.daily=null;room.mission = data.mission;
-      if(data.mission)room.lineup=null;
+      if(data.mission){room.lineup=null;room.preset=null;}
       room.smartBots = true;
       break;
     case 'botMode':
@@ -3395,7 +3413,7 @@ function serialize(room, auth) {
     code: room.code, hostName: room.hostName, version: room.version, rulesVersion: rulesOf(room),
     auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice, smartBots: !!room.smartBots,
     options:room.options,spectator:!!auth.spectator,locked:!!room.lock,
-    training:practiceSettings(room),chat:chatView(room,auth),whispers:privateTalks(room,me),whisperLimit:whisperLimit(room),
+    preset:room.preset||null,training:practiceSettings(room),chat:chatView(room,auth),whispers:privateTalks(room,me),whisperLimit:whisperLimit(room),
     lineup:room.lineup || {mode:'classic',ids:[]},
     draft:room.draft ? {picked:room.draft.picked,current:room.players[room.draft.picked.length].id,
       choices:auth.host || me?.id===room.players[room.draft.picked.length].id ? room.draft.choices : []} : null,
