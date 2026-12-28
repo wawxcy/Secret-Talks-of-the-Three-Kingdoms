@@ -344,6 +344,7 @@ galleryHeroes.push({"id":"xiang","name":"孙尚香","title":"江东弓姬","skil
 {"id":"huang","name":"黄忠","title":"定军老将","skill":"定军","text":"指定他人立刻锁定首投，搦战令原票失效时可重交。","quote":"老夫这一箭，便要看你如何抉择！","tips":["优先锁定已立状的可疑席位。","让可能跟票的盟军尽早决定。"]},
 {"id":"jia","name":"贾诩","title":"帷幕毒士","skill":"毒计","text":"遮蔽一席，使当夜针对该席的查验仅显示情报受阻。","quote":"真真假假之间，诸位又能信得几分？","tips":["慎选目标，避免干扰己方查验。","保护同伴或令旁人受疑。"]});
 const persona={xiang:['不惧围困，伺机反击',3,4,5,4,4,2],xun:['审察群议，逐一排疑',4,5,2,2,1,3],huang:['守阵待机，一箭定局',3,4,4,3,3,2],jia:['静察疑点，隐蔽意图',1,5,2,4,2,5],"cao":["宁疑勿纵，善用试探",1,5,4,4,4,5],"liu":["宽仁重诺，先听辩解",5,2,1,3,1,2],"zhuge":["逐条核证，谋定后动",3,5,2,1,2,3],"sima":["耐心观望，伺机发难",1,5,1,1,1,5],"guan":["重诺守义，追究背约",4,3,3,3,4,1],"zhang":["直言快语，受激必争",3,2,5,5,5,1],"lv":["好胜敢斗，当面还击",2,2,5,5,4,3],"diao":["善解人意，借力周旋",3,4,2,3,3,5],"zhao":["慎选同伴，出手护人",4,4,2,2,1,1],"zhou":["争先定调，针锋相对",2,4,5,3,4,4],"guo":["另辟蹊径，敢押险招",3,3,4,5,2,4],"sun":["权衡利害，择机转向",3,4,3,2,2,3]};
+const councilVoices={xun:['doubt19','何以为证？'],zhao:['defense19','听我一言！']};
 function gallery(id='zhao'){
   const h=galleryHeroes.find(x=>x.id===id);
   if(!h)return;
@@ -352,12 +353,12 @@ function gallery(id='zhao'){
   const art=id==='lv'?'lubu':id;
   $('#gallery-main').innerHTML='<nav class="scroll-heroes">'+cards+'</nav><article class="hero-bio">'+
     '<div class="bio-art" style="background-image:linear-gradient(transparent 35%, #0a0c11ed),var(--'+art+'-art)"><span>'+h.title+'</span><h2>'+h.name+' · '+h.skill+'</h2></div>'+
-    '<div class="face-study">'+expression(id,true)+'<span>质疑　·　沉思</span>'+expression(id,false)+'</div><p>'+h.text+'</p><p><b>军议性格　</b>'+persona[id][0]+'</p><div class="temper-grid">'+['信任','警惕','攻势','冒险','记仇','伪装'].map((n,i)=>'<span>'+n+' <b>'+persona[id][i+1]+'/5</b></span>').join('')+'</div><p><b>盟军　</b>'+h.tips[0]+'</p><p><b>内应　</b>'+h.tips[1]+'</p>'+
+    '<div class="face-study">'+expression(id,true)+'<span>质疑　·　沉思</span>'+expression(id,false)+'</div><div class="mood-row">'+['愤怒','冷笑','惊讶'].map(k=>'<span>'+expression(id,k)+k+'</span>').join('')+'</div>'+(councilVoices[id]?'<button class="small" data-action="audition" data-id="'+id+'">听军议 · '+councilVoices[id][1]+'</button>':'')+'<p>'+h.text+'</p><p><b>军议性格　</b>'+persona[id][0]+'</p><div class="temper-grid">'+['信任','警惕','攻势','冒险','记仇','伪装'].map((n,i)=>'<span>'+n+' <b>'+persona[id][i+1]+'/5</b></span>').join('')+'</div><p><b>盟军　</b>'+h.tips[0]+'</p><p><b>内应　</b>'+h.tips[1]+'</p>'+
     masteryBar(h.name)+'<p class="tiny muted">近期出场 '+records.length+' 局 · 胜 '+records.filter(r=>r.won).length+' 局 · 挑战通过 '+records.filter(r=>r.passed).length+' 次</p>'+
     '<button class="primary" data-action="gallery-preview" data-id="'+id+'">试看「'+h.skill+'」</button> <span class="tiny">含台词 · 随音量设置</span></article>';
   if(!$('#gallery').open)$('#gallery').showModal();
 }
-const VOICE_KEYS = ['xiang','xun','huang','jia','zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
+const VOICE_KEYS = ['doubt19','defense19','xiang','xun','huang','jia','zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
 const SCENE_MS = {xiang:5200,xun:4200,huang:4800,jia:5700,zhao:3300,zhou:3300,guo:3300,sun:3300,lv: 3050, cao: 3550, diao_hit: 2950, diao_miss: 2500, liu: 2850};
 const nightLines = {
   xiang:'纵使身陷重围，我亦不会束手待毙！',
@@ -451,6 +452,7 @@ function playDuel(manual = false) {
   const dur = pace==='quick'?1000:SCENE_MS.lv;
   scene.style?.setProperty?.('--scene-dur', `${dur}ms`);
   $('#duel-opponent').textContent = heroName(pair[1]);
+  const rival=$('#rival-cut');if(rival)rival.innerHTML=expression(person(pair[1]).heroId,'惊讶');
   $('#duel-skip').textContent = still ? '返回军议' : '跳过 ››';
   scene.showModal();
   sfx.skill('lv');
@@ -683,6 +685,11 @@ function receive(next) {
       (prev?.phase === 'night' && !privateNight(prev.you?.heroId))) closeSkillScene();
   // A restored save, late join or undo can contain an earlier cast. Only a live cast gets a cut-in.
   if (live && prev?.dealId === next.dealId && prev?.day === next.day) {
+    if(next.phase==='discussion'&&prev.phase==='discussion'&&!document.hidden&&!reducedMotion.matches&&pace==='normal'&&newest?.id&&newest.id!==prev.council?.speeches?.at(-1)?.id){
+      const id=person(newest.actor)?.heroId;
+      if(id==='xun'&&(/证|疑|查|依据/.test(newest.text)||newest.stance>0))voice.play('doubt19');
+      if(id==='zhao'&&(newest.respondsTo||newest.intent==='defend'))voice.play('defense19');
+    }
     if(next.council?.pin && !prev.council?.pin) playSkillScene('huang');
     else if(next.phase==='intrigue' && prev.phase==='discussion') playSkillScene('zhou');
     else if(prev.phase==='balance' && next.lastVote?.balance && next.phase==='revote') playSkillScene('sun');
@@ -1171,6 +1178,8 @@ const faceOrder=['cao','liu','zhuge','sima','guan','zhang','lv','diao','zhao','z
 function expression(id,angry){
  const index=faceOrder.indexOf(id);
  if(index<0||lite)return '<i class="speech-avatar hero-'+esc(id)+'"></i>';
+ const row=['愤怒','冷笑','惊讶'].indexOf(angry);
+ if(row>=0)return '<i class="mood-face" role="img" aria-label="'+angry+'" style="background-image:var(--pose'+Math.floor(index/4)+');background-position:'+((index%4)*100/3)+'% '+(row*50)+'%"></i>';
  return '<i class="face-cut" style="background-image:var(--faces'+Math.floor(index/4)+');background-position:'+((index%4)*100/3)+'% '+(angry?0:100)+'%"></i>';
 }
 function spotlight({actor,line}){
@@ -1179,7 +1188,7 @@ function spotlight({actor,line}){
  const opponent=origin?.actor===actor?state.council.speeches.find(l=>l.id===line.respondsTo)?.actor:origin?.actor||line.target;
  const pair=person(opponent)&&opponent!==actor&&(origin||line.citation||line.intent==='pact'||line.intent==='accuse'||line.intent==='interrogate');
  const fierce=line.feeling==='愤怒'||line.feeling==='警惕'||['joint','press','accuse','counter','doubt','expose','rally'].includes(line.position||line.citation?.mode||line.move||line.intent)||/质疑|可疑|敢|怀疑/.test(line.text);
- const side=(id,hot)=>'<div>'+expression(person(id).heroId,hot)+'<b>'+esc(heroName(id))+'</b></div>';
+ const side=(id,hot)=>'<div>'+expression(person(id).heroId,id===actor?({愤怒:'愤怒',得意:'冷笑',慌乱:'惊讶'}[line.feeling]||(line.intent==='stratagem'?'冷笑':hot)):fierce?'惊讶':hot)+'<b>'+esc(heroName(id))+'</b></div>';
  const evidence=line.citation?.quote||origin?.citation?.quote;
  const called=origin&&line.respondsTo;
  const excerpt=called?line.text:(origin||line).text;
@@ -2307,13 +2316,14 @@ function votingResult() {
 
   const changed = adjustment();
   const secondVotes = new Map(runoff?.ballots.map(ballot => [ballot.voter, ballot.finalTarget]));
+  const pivotal=decidingBallots(runoff||vote);
   const isRevealing = !!revealTallyId && current && state.council?.tallyId === revealTallyId && !reviewing && !reducedMotion?.matches;
   const rows = (vote.fog&&runoff?runoff.ballots.map(b=>({voter:b.voter})):vote.ballots).map((ballot, idx) => {
     const voter = person(ballot.voter);
     const target = vote.swap ? ballot.originalTarget : ballot.finalTarget;
     const weight = ballot.weight === 2 ? `<span class="ledger-weight">${ballot.finalTarget ? '挟令 ×2' : '挟令未计票'}</span>` : '';
-    return `<tr style="--row:${idx}">
-      <th scope="row">${heroName(ballot.voter)}<small>${esc(voter?.name)}</small></th>
+    return `<tr class="${pivotal.has(ballot.voter)?'swing':''}" style="--row:${idx}">
+      <th scope="row">${heroName(ballot.voter)}${pivotal.has(ballot.voter)?'<small class="pivotal">关键票</small>':''}<small>${esc(voter?.name)}</small></th>
       <td>${vote.fog||ballot.masked?'暂隐':choice(target, vote.forced?.includes(ballot.voter))}${vote.swap ? '' : weight}</td>
       ${vote.swap ? `<td class="${target !== ballot.finalTarget ? 'changed' : ''}">${choice(ballot.finalTarget)}${weight}</td>` : ''}
       ${runoff ? `<td>${choice(secondVotes.get(ballot.voter), runoff.forced?.includes(ballot.voter))}</td>` : ''}
@@ -2332,7 +2342,7 @@ function votingResult() {
     </div>
     <div class="ledger-result-bar"><p class="ledger-result">${outcome()}</p>${replayLiu}${vote.executed ? '<span class="exile-seal">放逐</span>' : ''}</div>
     ${vote.executed?'<div class="farewell">'+expression(person(vote.executed).heroId,false)+'<div><b>'+heroName(vote.executed)+' · '+(person(vote.executed).faction==='spy'?'内应':'盟军')+'</b><p>'+esc([...((state.pastCouncils||[]).find(h=>h.day===vote.day)?.lines|| (state.day===vote.day?state.council?.speeches||[]:[]))].reverse().find(s=>s.actor===vote.executed)?.text||'此席未留发言。')+'</p><small>当日最后发言</small></div></div>':''}
-    ${isRevealing?'<div class="tally-track">'+(runoff||vote).ballots.map((b,i)=>'<span style="--n:'+i+'">'+(b.masked?'暂隐':b.finalTarget?heroName(b.finalTarget)+' +'+b.weight:'弃票')+'</span>').join('')+'</div>':''}
+    ${isRevealing?'<div class="tally-track">'+(runoff||vote).ballots.map((b,i)=>'<span class="'+(pivotal.has(b.voter)?'deciding':'')+'" style="--n:'+i+'">'+(b.masked?'暂隐':b.finalTarget?heroName(b.finalTarget)+' +'+b.weight:'弃票')+'</span>').join('')+'</div>':''}
     ${recountNote(vote)}${vote.fog?'<p>大雾弥漫 · 首投明细次日揭晓</p>':''}${totals(vote, '首投')}
     ${(vote.pacts||[]).map(r=>'<p class="parchment '+(r.broken?'broken':'')+'">'+esc(r.fact)+'</p>').join('')}
     ${changed ? `<div class="ledger-adjustment"><span>${changed}</span>${replayDiao}</div>` : ''}
@@ -2702,7 +2712,8 @@ document.addEventListener('click', async event => {
   }
   if(type.startsWith('book'))return handleBook(type,b.dataset);
   if(type==='gallery')return gallery(b.dataset.id);
-  if(type==='gallery-close')return $('#gallery').close();
+  if(type==='audition'){sfx.warm();return voice.play(councilVoices[b.dataset.id][0],0)}
+  if(type==='gallery-close'){voice.stop();return $('#gallery').close()}
   if(type==='gallery-preview'){sfx.warm();voice.preload();return playSkillScene(b.dataset.id,true,null,true);}
   if(type==='save-profile')return saveProfile();
   if(type==='load-profile')return loadProfile();
@@ -3619,8 +3630,8 @@ function whisperPanel(){
  (ask?'<div class="talk-row"><select class="talk-target">'+optionList(seats.filter(id=>id!==me),'','选择密谈对象')+'</select><button data-action="whisper" data-mode="invite">递出密函</button></div>':'')+
  rows.map(t=>{
  const reply=!ended&&t.status==='open'&&me===(t.lines.length%2?t.to:t.from);
- return '<article class="talk-row"><b>第'+t.day+'日 · '+name(t.from)+' 与 '+name(t.to)+' · '+({open:'交谈中',done:'已结束',pending:'候复',no:'婉拒'})[t.status]+'</b>'+
- t.lines.map(l=>'<p><strong>'+name(l.actor)+'</strong> '+({intel:'情报',help:'求援',vote:'约票'}[l.kind]||'')+(l.target?'〔'+name(l.target)+'〕':'')+esc(l.text)+'</p>').join('')+
+ return '<article class="talk-row"><div class="talk-pair">'+expression(person(t.from).heroId,false)+'<span>密<br>函</span>'+expression(person(t.to).heroId,false)+'</div><b>第'+t.day+'日 · '+name(t.from)+' 与 '+name(t.to)+' · '+({open:'交谈中',done:'已结束',pending:'候复',no:'婉拒'})[t.status]+'</b>'+
+ t.lines.map(l=>'<p class="whisper-line '+(l.actor===t.from?'sender':'recipient')+'"><strong>'+name(l.actor)+'</strong> '+({intel:'情报',help:'求援',vote:'约票'}[l.kind]||'')+(l.target?'〔'+name(l.target)+'〕':'')+esc(l.text)+'</p>').join('')+
  (!ended&&t.status==='pending'&&me===t.to?['yes','no'].map(k=>'<button data-action="whisper" data-id="'+t.id+'" data-mode="'+k+'">'+(k==='yes'?'接受':'婉拒')+'</button>').join(''):'')+
  (reply?'<select class="talk-mode"><option value="talk">交谈</option><option value="intel">交换情报</option><option value="help">请求协助</option><option value="vote">约定首投</option></select><select class="talk-target">'+optionList(seats,'','所谈武将（交谈可不选）')+'</select><input data-field="letter'+t.id+'" maxlength="100" placeholder="写下密谈内容" value="'+esc(currentForm()['letter'+t.id]||'')+'"><button data-action="whisper" data-index="'+t.lines.length+'" data-id="'+t.id+'">私下发送</button>':'')+'</article>';
  }).join('')+'</details>';
@@ -3632,4 +3643,13 @@ function strategyPanel(){
  const names={report:'传称查出内应',frame:'引用昨日首投，怀疑借刀杀人',feign:'示好套取情报',cut:'断交并主张放逐',shield:'以名誉反向担保',bait:'诱使对方今夜对我用技'};
  if(state.day===1)delete names.frame;
  return '<details class="panel strategies"><summary>虚实计 · 当众放话</summary><p class="tiny">每日一次，占一次发言。计策名称仅自己可见，全桌看到的是待核口供。对方可以要求举证。</p><div class="talk-row"><select id="trick-kind" aria-label="计策">'+Object.entries(names).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><select id="trick-target" aria-label="放话对象">'+optionList(alive().map(p=>p.id).filter(id=>id!==me),'')+'</select><button data-action="stratagem">公开这条口供</button></div></details>';
+}
+
+function decidingBallots(round){
+ const result=new Set();
+ if(!round?.counts||round.fog||round.ballots?.some(b=>b.masked))return result;
+ const [[lead,total]=[],[,second=0]=[]]=Object.entries(round.counts).sort((a,b)=>b[1]-a[1]);
+ if(!lead||total<=second)return result;
+ for(const b of round.ballots||[])if(b.finalTarget===lead&&total-(b.weight??1)<=second)result.add(b.voter);
+ return result;
 }

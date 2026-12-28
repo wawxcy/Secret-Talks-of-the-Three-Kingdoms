@@ -7,3 +7,9 @@ Original realistic historical Chinese Three Kingdoms game dialogue portrait atla
 - [第 1 组](../public/faces0.webp)　Cao Cao, Liu Bei, Zhuge Liang, Sima Yi
 - [第 2 组](../public/faces1.webp)　Guan Yu, Zhang Fei, Lu Bu, Diao Chan
 - [第 3 组](../public/faces2.webp)　Zhao Yun, Zhou Yu, Guo Jia, Sun Quan
+
+## V0.19 的十六将神态
+
+取游戏内 faces0 到 faces3 为各组参考。内置 imagegen 生成四张新表情图集，每列对应同一名武将，每行依次为愤怒、冷笑、惊讶。按原始比例导出 1024 × 768 的 WebP。
+
+Create a 4:3 landscape SPRITE ATLAS, exactly FOUR columns and THREE rows: twelve separate square, borderless, edge to edge close-up portraits. Same four original adult Chinese heroes as the supplied sheet, one character per column, preserve their identities, wardrobe, backgrounds, age and order exactly. EACH ROW shows these SAME four characters with a distinct NEW emotion. Top row: furious, brows knitted tightly, teeth clenched, nostrils flared. Middle row: a sly, sardonic knowing smirk, one eyebrow arched. Bottom row: genuinely startled, eyes wide and brows raised, parted lips. Cinematic, finely painted, historical Chinese game illustration. Center faces in each cell. Straight grid at x=25%,50%,75% and y=33%,67%. Absolutely no gutters, borders, captions or text. Output 4 by 3 grid, NOT a two-row grid.

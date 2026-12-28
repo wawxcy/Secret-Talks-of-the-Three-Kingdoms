@@ -6,6 +6,10 @@ const read = (name, encoding = 'utf8') => readFile(new URL(name, root), encoding
 const heroAssets = [
   ['/faces0.webp','public/faces0.webp','image/webp'],
   ['/faces1.webp','public/faces1.webp','image/webp'],
+  ['/pose0.webp','public/pose0.webp','image/webp'],
+  ['/pose1.webp','public/pose1.webp','image/webp'],
+  ['/pose2.webp','public/pose2.webp','image/webp'],
+  ['/pose3.webp','public/pose3.webp','image/webp'],
   ['/faces3.webp','public/faces3.webp','image/webp'],
   ['/faces2.webp','public/faces2.webp','image/webp'],
   ['/camp.webp', 'public/camp.webp', 'image/webp'],
@@ -26,7 +30,7 @@ const heroAssets = [
   ['/heroes/zhang.webp', 'public/heroes/zhang.webp', 'image/webp'],
   ['/heroes/diao.webp', 'public/heroes/diao.webp', 'image/webp']
 ];
-const voiceKeys = ['xiang','xun','huang','jia','zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
+const voiceKeys = ['doubt19','defense19','xiang','xun','huang','jia','zhao','zhou','guo','sun','lv', 'cao', 'diao_hit', 'diao_miss', 'liu', 'zhuge', 'sima', 'guan', 'zhang'];
 const [template, css, rules, adapter, app, manifest, ...binData] = await Promise.all([
   read('public/index.html'), read('public/styles.css'),
   read('game.cjs'), read('scripts/solo-client.js'), read('public/app.js'), read('package.json'),

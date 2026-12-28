@@ -1277,3 +1277,29 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .talk-row{padding:12px 0;border-top:1px solid #bd99554a;overflow-wrap:anywhere}
 .talk-row input,.talk-row select{width:100%;margin:5px 0}
 .talk-row strong{color:#f6cf8a}
+
+
+:root{--pose0:url('/pose0.webp');--pose1:url('/pose1.webp');--pose2:url('/pose2.webp');--pose3:url('/pose3.webp')}
+.mood-row,.talk-pair{display:flex;align-items:center;justify-content:center;gap:12px;margin:12px auto;color:#dfbe88}
+.mood-row span{font:14px var(--kai);text-align:center}
+.mood-face{display:block;width:clamp(52px,7vw,94px);aspect-ratio:1;border:1px solid #c09657;border-radius:6px;background-size:400% 300%;box-shadow:inset 0 0 12px #1c0c07aa;margin:auto auto 4px}
+.talk-pair{background:radial-gradient(ellipse,#ab542245,transparent 72%);padding:7px;gap:22px}
+.talk-pair i{width:clamp(58px,12vw,98px);border-radius:50%}
+.talk-pair i:last-child{transform:scaleX(-1)}
+.talk-pair span{font:600 17px var(--kai);border:2px double #c96547;padding:6px;color:#f7dab5;transform:rotate(-7deg);background:#863526}
+.talk-row .whisper-line{width:88%;padding:10px 14px;border-left:2px solid #cfa666;background:#b18a5020;border-radius:5px}
+.talk-row .recipient{margin-left:auto;background:#5f988c21;border-color:#71a793}
+.strategies summary{cursor:pointer;font-weight:bold;color:#efcb89}
+#rival-cut{position:absolute;right:3%;top:6%;transform:rotate(4deg);pointer-events:none}
+#rival-cut .mood-face{border-radius:50%;width:clamp(64px,9vw,118px);outline:2px solid #d29a4c;outline-offset:3px}
+.ledger .pivotal{color:#efae66;display:block}
+.tally-track .deciding{background:#a63824;color:#ffedc7;box-shadow:0 0 9px #d57935}
+@keyframes spearCut{0%{transform:translate(-110%,90%) rotate(-26deg)}100%{transform:translate(95%,-70%) rotate(-26deg)}}
+@keyframes ashRise{0%{transform:translateY(50px);opacity:0}40%{opacity:.9}100%{transform:translateY(-90px);opacity:0}}
+@media(prefers-reduced-motion:no-preference){
+ body:has(.wrap[data-lite="false"][data-speed="normal"]) #duel-scene[open] .duel-print:after{content:"";position:absolute;z-index:3;pointer-events:none;background:linear-gradient(90deg,transparent,#fffbd7,#d39039,transparent);width:140%;height:3px;box-shadow:0 0 24px #ffb254;animation:spearCut .44s .12s both}
+ body:has(.wrap[data-lite="false"][data-speed="normal"]) #duel-scene[open] #rival-cut{animation:stamp .35s .75s both}
+ body:has(.wrap[data-lite="false"][data-speed="normal"]) #skill-scene[open] .skill-print:after{content:"";position:absolute;inset:15% 0;pointer-events:none;background:radial-gradient(ellipse at center,#f8cc75 1px,transparent 2px) 0 0/83px 113px;animation:ashRise 2.2s both}
+ .wrap[data-lite="false"][data-speed="normal"] .talk-pair span{animation:stamp .3s both}
+}
+@media(max-width:650px){.talk-row button,.strategies summary,.secret-talk summary{min-height:42px;line-height:1.55}.talk-row input,.talk-row select{min-height:42px;font-size:16px}.war-dock button{flex-shrink:0;min-width:43px}.talk-row .whisper-line{width:95%}.mood-row{gap:7px}.mood-face{max-width:19vw}}

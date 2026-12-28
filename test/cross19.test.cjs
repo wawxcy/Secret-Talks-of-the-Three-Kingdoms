@@ -99,3 +99,15 @@ test('烽火连营首次质询免费',()=>{
  const ask=key=>g.action(r,{player:p},{type:'interrogate',key,target:q.id});
  ask('night');assert(r.council.speeches.at(-1).freeQuestion);assert.throws(()=>ask('pledge'));
 });
+
+const portrait=Function("const lite=false;"+app.slice(app.indexOf('const faceOrder='),app.indexOf('function spotlight('))+';return expression')();
+for(const h of g.ALL_HEROES)test('三组神态对应 '+h.name,()=>{
+ const poses=['愤怒','冷笑','惊讶'].map(k=>portrait(h.id,k));
+ assert(poses.every(x=>x.includes('mood-face')));assert.equal(new Set(poses).size,3);
+});
+const decisive=Function(app.slice(app.indexOf('function decidingBallots('))+';return decidingBallots')();
+test('关键票按票重计算并保护隐藏投票',()=>{
+ const r={counts:{a:4,b:2},ballots:[{finalTarget:'a',weight:2,voter:'d'},{finalTarget:'a',weight:1,voter:'c'}]};
+ assert.deepEqual([...decisive(r)],['d']);r.fog=true;assert.equal(decisive(r).size,0);r.fog=false;
+ r.ballots[0].masked=true;assert.equal(decisive(r).size,0);
+});
