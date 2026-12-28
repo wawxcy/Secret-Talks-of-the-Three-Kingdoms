@@ -64,3 +64,16 @@ test('密谈婉拒及过期',()=>{
  const {r,p,q,send}=desk();send(p,'invite',{target:q.id});send(q,'no');assert.throws(()=>send(q,'yes'));
  r.day++;assert.throws(()=>send(p,'talk',{text:'昨天',index:0}));
 });
+
+for(const kind of ['report','frame','feign','cut','shield','bait'])for(const faction of ['ally','spy'])test('口供与真实记录分离 '+kind+faction,()=>{
+ const {r,p,q}=desk();r.day=2;p.faction=faction;r.lastVote={day:1,ballots:[{voter:q.id,originalTarget:p.id,finalTarget:p.id}],forced:[]};
+ const act=()=>g.action(r,{player:p},{type:'stratagem',target:q.id,kind,quote:'伪造票据'});
+ const backup=JSON.stringify(r.lastVote);act();
+ const root=r.council.speeches[0];assert.match(root.text,/待核口供/);assert(!root.text.includes('伪造票据'));
+ assert.equal(JSON.stringify(r.lastVote),backup);assert.throws(act);
+ if(kind==='frame')assert.match(root.text,/第1日首投/);
+});
+test('禁言、首日和伪造引用均无法发布嫁祸',()=>{
+ const {r,p,q}=desk();const act=kind=>g.action(r,{player:p},{type:'stratagem',target:q.id,kind});
+ assert.throws(()=>act('frame'));assert.throws(()=>act('__proto__'));r.muted=[p.id];assert.throws(()=>act('report'));
+});

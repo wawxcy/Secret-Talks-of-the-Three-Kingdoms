@@ -1255,7 +1255,7 @@ function knownFaction(room, viewer, target) {
 function rememberCouncil(room) {
   const vote = room.lastVote;
   if (!vote || vote.day !== room.day || !room.council?.speeches) return;
-  const lines = room.council.speeches.map(s => ({...publicSpeech(s), stance:s.stance || 0, comparison:s.comparison}));
+  const lines = room.council.speeches.map(s => ({...publicSpeech(s), stance:s.stance || 0, comparison:s.comparison,...(s.intent==='stratagem'?{position:s.position}:{})}));
   const evidence = [];
   const reports = new Map();
   for (const s of lines) {
@@ -1766,6 +1766,11 @@ function smartNight(room, bots) {
         useSkill = true;
       }
     }
+    if(useSkill&&['sima','zhang'].includes(hero.id)){
+      const lure=room.councilHistory?.at(-1)?.lines.findLast(s=>s.intent==='stratagem'&&s.position==='bait'&&s.target===bot.id);
+      if(lure&&getPlayer(room,lure.actor).alive&&nature(bot,room.day).risk>=3&&
+         (bot.faction!=='spy'||getPlayer(room,lure.actor).faction!=='spy'))targets=[lure.actor];
+    }
     submitNight(room, bot, {useSkill, targets});
   }
 }
@@ -1860,6 +1865,7 @@ function heroTitle(room, id) {
 function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation, topic, round, position, feeling}) {
   return {id, day, actor, kind: kind === 'defense' ? 'defense' : 'discussion', target: target ?? null, text,
     ...(topic ? {topic,round,position} : {}),
+    // Do not transmit the hidden gambit behind a public statement.
     ...(feeling ? {feeling} : {}),
     ...(citation ? {citation} : {}), ...(intent ? {intent} : {}), ...(respondsTo ? {respondsTo} : {}),
     ...(replyTo ? {replyTo, askedBy, move:move || 'ask'} : {})};
@@ -2197,7 +2203,42 @@ function auditPacts(room,vote){
  }
  return results;
 }
+function stratagem(r,p,d){
+ ensure(r.phase==='discussion'&&p.alive&&!p.simulated&&!r.muted?.includes(p.id),'请在军议时亲自发言');
+ const lines=r.council.speeches;
+ ensure(turnsUsed(lines,p.id)<turnLimit(r,p.id)&&!lines.some(s=>s.actor===p.id&&s.intent==='stratagem'),'今日用计次数已尽');
+ const q=getPlayer(r,d.target),name=heroTitle(r,q.id);
+ ensure(q.alive&&q!==p,'请选择其他存活武将');
+ const kinds={
+  report:'我有查验消息，'+name+'是内应。',
+  frame:'我怀疑'+name+'在借刀杀人，请诸位追查。',
+  feign:'我愿与'+name+'共进退，请把你的消息告诉我。',
+  cut:'此前的交情到此为止，我主张今日放逐'+name+'。',
+  shield:'我以名誉担保，'+name+'绝非内应。',
+  bait:name+'，今夜请把技能留给我，明日自见分晓。'
+ };
+ ensure(typeof d.kind==='string'&&Object.hasOwn(kinds,d.kind),'请选择计策');
+ const root={actor:p.id,target:q.id,id:uid(),day:r.day,kind:'discussion',intent:'stratagem',position:d.kind,
+  stance:['shield','feign'].includes(d.kind)?-1:d.kind==='bait'?0:1,text:'〔待核口供〕'+kinds[d.kind]};
+ if(d.kind==='frame'){
+  const ref={kind:'first',id:q.id,day:r.day-1};
+  const fact=publicEvidence(r,ref);
+  ensure(!fact.forced&&!fact.ballot.masked,'没有可引的有效票据');
+  root.text='〔公开票簿〕'+name+fact.quote+'。'+root.text;
+  root.citation={...ref,quote:fact.quote,mode:'accuse'};
+ }
+ lines.push(root);
+ if(!r.smartBots)return;
+ const hearers=living(r).filter(x=>x.simulated);
+ const reply=hearers.find(x=>x===q)||hearers[0];
+ if(!reply)return;
+ const earlier=r.councilHistory?.flatMap(h=>h.lines).findLast(x=>x.actor===p.id&&x.target===q.id&&publicPosition(x)*root.stance<0);
+ const response=earlier?'你第'+earlier.day+'日的说法恰好相反，凭什么改口？':
+  ({report:'查验是哪一夜？还有谁能印证？',frame:'这张票我认，动机却还得另查。',feign:'先把你的票向说清，再谈合作。',cut:'你急于划清界限，先解释之前的立场。',shield:'凭何作保？我只看你开票时怎么做。',bait:'技能何时动用，我自有分寸。'})[d.kind];
+ lines.push({actor:reply.id,target:p.id,id:uid(),kind:'discussion',day:r.day,respondsTo:root.id,stance:earlier?1:0,text:TEMPER[reply.heroId].reply+(reply===q?response:'此话涉及'+name+'，我要求举证。')});
+}
 function publicPosition(s){
+ if(s.intent==='stratagem')return ['shield','feign'].includes(s.position)?-1:s.position==='bait'?0:1;
  if(['accuse','expose','rally'].includes(s.intent))return 1;
  if(s.intent==='protect')return -1;
  if(s.intent==='pact')return /联合指控|策反试探/.test(s.text)?1:-1;
@@ -2792,6 +2833,14 @@ function smartVote(room, bot, options) {
    scores.set(plan.target,310);mind={name:ploy,why:'同伴已被多人指控，投他换取信任'};
   }
   for(const s of statements)if(s.peer&&scores.has(s.peer)&&Math.abs(scores.get(s.peer))<90)scores.set(s.peer,scores.get(s.peer)+2);
+  for(const claim of statements.filter(x=>x.intent==='stratagem')){
+    if(!scores.has(claim.actor)||Math.abs(scores.get(claim.actor))>=90)continue;
+    const known=base.get(claim.target);
+    if(bot.faction==='ally'&&Math.abs(known)>=90&&known*claim.stance<0)
+      scores.set(claim.actor,scores.get(claim.actor)+trait.vigilance*3);
+    else if(claim.position==='shield'&&trait.vigilance>=4&&scores.has(claim.target)&&Math.abs(known)<90)
+      scores.set(claim.target,scores.get(claim.target)+4);
+  }
   const chain=crossCheck(room,bot,statements);
   for(const t of room.whispers||[])if(t.day===room.day&&t.to===bot.id&&bot.faction==='ally'){
     const offer=t.lines.findLast(x=>x.agreed&&x.actor===bot.id);
@@ -2993,7 +3042,7 @@ function validateStep(room, expected) {
 }
 function action(room, auth, data) {
   ensure(!auth.spectator,'观战席只读',403);
-  if(room.options?.ordered&&room.phase==='discussion'&&['chat','card','cardAnswer','speak','confront','debate','question','propose','interrogate'].includes(data.type)&&auth.player?.alive)
+  if(room.options?.ordered&&room.phase==='discussion'&&['chat','card','cardAnswer','speak','stratagem','confront','debate','question','propose','interrogate'].includes(data.type)&&auth.player?.alive)
     ensure(floorSeat(room)===auth.player.id,'还没轮到本席发言');
   if (room.auto) ensure(!auth.host && auth.player && !auth.player.simulated, '自动主持房间只能使用自己的玩家席位', 403);
   performAction(room, auth, data);
@@ -3116,6 +3165,7 @@ function performAction(room, auth, data) {
       if(data.on)room.muted.push(data.target);
       return;
     }
+    case 'stratagem':ensure(!auth.host&&!data.actAs,'仅本人可发布口供');return stratagem(room,seat(),data);
     case 'propose':return propose(room,seat(),data);
     case 'answerPact':return answerPact(room,room.council?.pacts?.find(x=>x.id===data.id),seat(),data.accept);
     case 'debate':return debate(room,seat(),data);

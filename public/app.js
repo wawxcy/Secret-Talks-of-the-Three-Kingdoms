@@ -1271,7 +1271,7 @@ function citeButton(kind,id,day,actor){
 function pinButton(s){
   if(!s.id)return '';
   const on=savedLines().has(s.id);
-  return '<button class="pin-line" data-action="book-pin" data-id="'+esc(s.id)+'" aria-pressed="'+on+'">'+(on?'★ 已收藏':'☆ 收藏')+'</button>'+citeButton('speech',s.id,s.day,s.actor);
+  return '<button class="pin-line" data-action="book-pin" data-id="'+esc(s.id)+'" aria-pressed="'+on+'">'+(s.intent==='stratagem'?(on?'★ 已标待核':'☆ 标为待核'):(on?'★ 已收藏':'☆ 收藏'))+'</button>'+citeButton('speech',s.id,s.day,s.actor);
 }
 function bookLines(){
   const unique=new Map();
@@ -2509,7 +2509,7 @@ function renderGame() {
   if(reelTimer!=null){clearInterval(reelTimer);reelTimer=null}
   if (!state) return;
   const previousTools=$('.wrap')?.dataset?.step===state.stepId&&state.stepId&&!document.hidden&&!state.timerPausedAt?
-   ['.secret-talk','.kit','.accord','.say-free','.field-skill'].map(k=>[k,$(k)?.open,Array.from($(k)?.querySelectorAll?.('select')||[],s=>s.value)]):[];
+   ['.strategies','.secret-talk','.kit','.accord','.say-free','.field-skill'].map(k=>[k,$(k)?.open,Array.from($(k)?.querySelectorAll?.('select')||[],s=>s.value)]):[];
   $('#point-menu')?.remove();
   const {phase, code, players, gameNo, day, winner} = state;
   if(state.spectator){root.innerHTML=watchTable();return}
@@ -2526,7 +2526,7 @@ function renderGame() {
   const boardPanel = `<section class="panel board-panel ${circle?'round-panel':''}"><div class="panel-head"><div><h2>${circle?'帐前军议':'群雄席位'}</h2><div class="tiny muted">${lobby ? state.auto ? '全员准备后自动发牌' : '八人准备就绪后，由主持人发牌' : circle ? '按席位顺时针落座 · 金框为当前发言人' : winner ? '终局亮牌 · 全部阵营已公开' : '武将公开 · 生者藏阵营 · 出局亮身份'}</div></div><div class="board-tools">${noteToggle}${councilTools()}<span class="tag">${lobby ? '静候会盟' : '八将一席'}</span></div></div>${circle ? councilTable() : `<div class="board">${board()}</div>`}</section>`;
   const main = lobby && state.training && state.smartBots ? trainingPanel() + boardPanel
     : winner && state.recap ? recapPanel() + whisperPanel() + votingResult() + boardPanel
-    : inCouncil() ? boardPanel + whisperPanel() + treaties() + speakPanel() + actionPanel() + speechesPanel() + ordersPanel() + votingResult()
+    : inCouncil() ? boardPanel + whisperPanel() + strategyPanel() + treaties() + speakPanel() + actionPanel() + speechesPanel() + ordersPanel() + votingResult()
     : actionPanel() + speechesPanel() + (activeDuel() || quickDuel() ? boardPanel + ordersPanel() : ordersPanel() + boardPanel) + votingResult();
   const mood = lobby ? 'lobby' : phase === 'ended' ? 'ended' : ['night','reading'].includes(phase) ? 'night' : ['voting','diaochan','balance','revote','rescue'].includes(phase) ? 'vote' : 'day';
   const moodBadge = mood === 'night' ? '<span class="mood-pill night">烛火营帐 · 夜</span>' : mood === 'day' ? '<span class="mood-pill day">八将议事 · 昼</span>' : mood === 'vote' ? '<span class="mood-pill vote">锁票决断</span>' : '';
@@ -2543,13 +2543,13 @@ function renderGame() {
   for(const [key,open,values] of previousTools){
     const panel=$(key);if(!panel||!open)continue;
     panel.open=true;
-    if(key==='.kit'||key==='.say-free'||key==='.secret-talk')panel.querySelectorAll('select').forEach((s,i)=>{
+    if(key==='.kit'||key==='.say-free'||key==='.secret-talk'||key==='.strategies')panel.querySelectorAll('select').forEach((s,i)=>{
       if(values[i]&&[...s.options].some(o=>o.value===values[i]))s.value=values[i];
     });
   }
   if(state.options?.ordered&&phase==='discussion'){
     const id=state.council?.floor;
-    if(id&&state.you&&state.you.id!==id)for(const b of root.querySelectorAll('[data-action="speak"],[data-action="propose"],[data-action="question"],[data-action="debate"],[data-action="cite-send"]')){
+    if(id&&state.you&&state.you.id!==id)for(const b of root.querySelectorAll('[data-action="speak"],[data-action="stratagem"],[data-action="propose"],[data-action="question"],[data-action="debate"],[data-action="cite-send"]')){
       b.disabled=true;b.title='当前由'+heroName(id)+'发言';
     }
   }
@@ -2824,6 +2824,7 @@ document.addEventListener('click', async event => {
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
     case 'answerScheme':return send({type,id:b.dataset.id,accept:b.dataset.answer==='yes'});
     case 'question': return send({type:'question',speechId:b.dataset.id,move:b.dataset.move},'对方已回应，详见帐前议事');
+    case 'stratagem':return send({type,kind:$('#trick-kind').value,target:$('#trick-target').value});
     case 'whisper':{
       const row=b.closest('.talk-row'),mode=b.dataset.mode;
       const id=b.dataset.id;
@@ -3613,4 +3614,12 @@ function whisperPanel(){
  (!ended&&t.status==='pending'&&me===t.to?['yes','no'].map(k=>'<button data-action="whisper" data-id="'+t.id+'" data-mode="'+k+'">'+(k==='yes'?'接受':'婉拒')+'</button>').join(''):'')+
  (reply?'<select class="talk-mode"><option value="talk">交谈</option><option value="intel">交换情报</option><option value="help">请求协助</option><option value="vote">约定首投</option></select><select class="talk-target">'+optionList(seats,'','所谈武将（交谈可不选）')+'</select><input data-field="letter'+t.id+'" maxlength="100" placeholder="写下密谈内容" value="'+esc(currentForm()['letter'+t.id]||'')+'"><button data-action="whisper" data-index="'+t.lines.length+'" data-id="'+t.id+'">私下发送</button>':'')+'</article>';
  }).join('')+'</details>';
+}
+
+function strategyPanel(){
+ const me=state.you?.id;
+ if(!me||state.phase!=='discussion'||!person(me)?.alive||myTurns().some(s=>s.intent==='stratagem')||myTurns().length>=state.turnLimit)return '';
+ const names={report:'传称查出内应',frame:'引用昨日首投，怀疑借刀杀人',feign:'示好套取情报',cut:'断交并主张放逐',shield:'以名誉反向担保',bait:'诱使对方今夜对我用技'};
+ if(state.day===1)delete names.frame;
+ return '<details class="panel strategies"><summary>虚实计 · 当众放话</summary><p class="tiny">每日一次，占一次发言。计策名称仅自己可见，全桌看到的是待核口供。对方可以要求举证。</p><div class="talk-row"><select id="trick-kind" aria-label="计策">'+Object.entries(names).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><select id="trick-target" aria-label="放话对象">'+optionList(alive().map(p=>p.id).filter(id=>id!==me),'')+'</select><button data-action="stratagem">公开这条口供</button></div></details>';
 }
