@@ -1307,3 +1307,5 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .preset-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.preset-grid button{padding:10px 3px;min-height:42px;font-size:14px}
 .preset-grid [aria-pressed=true]{background:#e3be7b;color:#2f2014;box-shadow:inset 0 0 0 2px #58351e}
 .orientation>div{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}.orientation summary,.study summary{cursor:pointer;color:#edc690}.orientation details[open]{flex-basis:100%}.first-road{margin:0 auto 10px;background:#201d16bf;color:#ecd8aa}
+
+.seat-tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.seat-tools button{min-height:38px}#table-check{font-size:13px;color:#b1ccbe}

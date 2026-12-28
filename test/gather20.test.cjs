@@ -20,3 +20,30 @@ for(const preset of ['beginner','standard','strategy','custom'])for(const n of [
 for(const type of ['declare','demoDeclare','whisper','propose','answerPact','releasePact','stratagem','scheme','answerScheme'])test('新手局禁用 '+type,()=>{
  const {r,doit}=lobby();doit('preset',{preset:'beginner'});assert.throws(()=>doit(type),/新手局/);
 });
+
+for(let n=2;n<=8;n++)for(const accept of [true,false])test('双方确认换座 '+n+accept,()=>{
+ const {r,p,q,z,doit}=lobby(n);
+ const token=p.token;
+ doit('exchange',{id:q.id});const id=r.exchange.id;
+ assert.throws(()=>doit('exchangeReply',{id,accept:true}));
+ if(z)assert.throws(()=>act(r,z,'exchangeReply',{id,accept:true}));
+ act(r,q,'exchangeReply',{id,accept});
+ assert.equal(r.players[accept?1:0],p);assert.equal(p.seat,accept?2:1);
+ assert.equal(g.authenticate(r,token).player.id,r.ownerId);assert.equal(r.exchange,null);
+ assert.throws(()=>act(r,q,'exchangeReply',{id,accept}));
+});
+test('陪练增减保留房主',()=>{
+ const {r,p,q,doit}=lobby();assert.throws(()=>act(r,q,'oneBot'));
+ doit('oneBot');assert.equal(r.players.length,3);doit('kick',{playerId:r.players[2].id});
+ assert.deepEqual(r.players,[p,q]);
+});
+test('换座超时不能应允',()=>{
+ const {r,q,doit}=lobby();doit('exchange',{id:q.id});r.exchange.until=Date.now()-1;
+ assert.throws(()=>act(r,q,'exchangeReply',{id:r.exchange.id,accept:true}));
+});
+test('临时管理员不能踢人、移交或查看房主身份',()=>{
+ const {r,p,q}=lobby(3);p.seenAt=Date.now()-61000;
+ g.advanceRequest(r,{player:q});assert.equal(r.steward,q.id);
+ assert.throws(()=>act(r,q,'kick',{playerId:p.id}));assert.throws(()=>act(r,q,'handover',{id:q.id}));
+ assert(!g.serialize(r,{player:q}).host);g.advanceRequest(r,{player:p});assert.equal(r.steward,null);
+});

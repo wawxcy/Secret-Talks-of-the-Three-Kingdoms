@@ -123,6 +123,29 @@ function addPlayer(room, nickname, simulated = false) {
   room.history = [];
   return player;
 }
+function addOneBot(room){
+ let n=1;while(room.players.some(p=>p.name==='演示玩家 '+n))n++;
+ return addPlayer(room,'演示玩家 '+n,true);
+}
+function seatsRequest(room,p,d){
+ ensure(room.phase==='lobby'&&!room.practice&&!p.simulated,'请在多人大厅亲自换座');
+ const offer=room.exchange;
+ if(d.type==='exchange'){
+  const other=getPlayer(room,d.id);
+  ensure(other!==p&&!other.simulated,'只可与另一名真人协商');
+  ensure(!offer||Date.now()>=offer.until,'已有换座申请，请先处理');
+  room.exchange={id:uid(),from:p.id,to:other.id,until:Date.now()+30000};
+  return;
+ }
+ ensure(offer&&offer.id===d.id&&[offer.from,offer.to].includes(p.id)&&Date.now()<offer.until,'换座已失效');
+ ensure(typeof d.accept==='boolean'&&(!d.accept||p.id===offer.to),'仅受邀人可确认');
+ if(d.accept){
+  const a=getPlayer(room,offer.from),b=getPlayer(room,offer.to);
+  [room.players[a.seat-1],room.players[b.seat-1]]=[b,a];[a.seat,b.seat]=[b.seat,a.seat];
+  a.lobbyReady=b.lobbyReady=false;room.history=[];
+ }
+ room.exchange=null;
+}
 function fillBots(room) {
   ensure(room.phase === 'lobby', '只能在准备阶段填充演示席位');
   let index = room.players.length;
@@ -400,7 +423,7 @@ function clearRound(room) {
   room.rulesVersion = RULES;
   room.dealId = null;
   room.winner = null;
-  room.whispers=[];room.chat=[];room.muted=[];
+  room.exchange=null;room.whispers=[];room.chat=[];room.muted=[];
   room.day = 0;
   room.logs = [];
   room.night = null;
@@ -1193,14 +1216,21 @@ function floorSeat(room){
  return list[Math.min(list.length-1,Math.floor(Math.max(0,elapsed)*list.length/(durationOf(room)*1000)))]?.id;
 }
 function presence(room,auth){
- if(!room.options||room.practice)return false;
+ if(room.practice||(!room.auto&&!room.options))return false;
  const now=Date.now(),me=auth.player;
  let dirty=false;
  if(me&&(me.proxy||!me.seenAt||now-me.seenAt>=10000)){
   me.seenAt=now;dirty=true;
   if(me.proxy){me.simulated=false;delete me.proxy;log(room,me.name+' 已返回原席。')}
  }
- if(room.phase==='lobby'||room.phase==='ended'||!room.options.proxy||room.timerPausedAt)return dirty;
+ if(room.exchange&&now>=room.exchange.until){room.exchange=null;dirty=true}
+ if(room.auto){
+  const owner=getPlayer(room,room.ownerId);
+  if(!owner.seenAt){owner.seenAt=now;dirty=true}
+  const next=now-owner.seenAt>=60000?room.players.find(p=>!p.simulated&&p.id!==owner.id&&now-p.seenAt<20000)?.id:null;
+  if((room.steward||null)!==(next||null)){room.steward=next||null;dirty=true}
+ }
+ if(room.phase==='lobby'||room.phase==='ended'||!room.options?.proxy||room.timerPausedAt)return dirty;
  for(const p of room.players){
   if(p.simulated||now-(p.seenAt??room.phaseStartedAt)<60000)continue;
   p.proxy=true;p.simulated=true;dirty=true;
@@ -3154,6 +3184,11 @@ function performAction(room, auth, data) {
   if(room.preset==='standard'&&!room.mission)ensure(data.type!=='stratagem','标准局未开启虚实计');
   if(['kits','events'].includes(data.type))ensure(!['beginner','standard'].includes(room.preset),'请先选择谋略或自定义模式');
   switch (data.type) {
+    case 'exchange':case 'exchangeReply':
+      ensure(!auth.host&&!data.actAs,'须由玩家本人换座');return seatsRequest(room,seat(),data);
+    case 'oneBot':
+      if(room.auto)requireOwner();else requireHost();
+      ensure(!room.practice,'仅用于好友房');addOneBot(room);return;
     case 'preset':
       if(room.auto)requireOwner();else requireHost();
       return selectRules(room,data.preset);
@@ -3277,11 +3312,11 @@ function performAction(room, auth, data) {
     case 'handover':{
       requireOwner();const next=getPlayer(room,data.id);
       ensure(!next.simulated&&next!==auth.player,'请指定另一名真人');
-      room.ownerId=next.id;room.hostName=next.name;return;
+      room.ownerId=next.id;room.hostName=next.name;room.steward=null;next.seenAt=Date.now();return;
     }
     case 'depart':{
       ensure(room.phase==='lobby'&&!room.practice&&auth.player&&auth.player.id!==room.ownerId,'请先移交房主或等到准备阶段');
-      room.players=room.players.filter(p=>p!==auth.player);room.players.forEach((p,i)=>p.seat=i+1);room.history=[];return;
+      room.exchange=null;room.players=room.players.filter(p=>p!==auth.player);room.players.forEach((p,i)=>p.seat=i+1);room.history=[];return;
     }
     case 'kick':
       if (room.auto) {
@@ -3290,7 +3325,7 @@ function performAction(room, auth, data) {
       } else requireHost();
       ensure(room.phase === 'lobby', '开局后不能移除席位');
       getPlayer(room, data.playerId);
-      room.players = room.players.filter(p => p.id !== data.playerId);
+      room.exchange=null;room.players = room.players.filter(p => p.id !== data.playerId);
       room.players.forEach((p, i) => { p.seat = i + 1; });
       room.history = [];
       break;
@@ -3307,7 +3342,7 @@ function performAction(room, auth, data) {
     case 'skill': return castSkill(room, seat(), data.targets ?? []);
     case 'skipSkill': return skipSkill(room, auth);
     case 'fastForward':
-      requireOwner();
+      if(!room.steward||room.steward!==auth.player?.id)requireOwner();
       ensure(['discussion','day_result'].includes(room.phase), '仅可提前结束军议或本轮结算');
       return nextPhase(room, false);
     case 'next':
@@ -3336,7 +3371,7 @@ function performAction(room, auth, data) {
       break;
     case 'timer':
       if (room.auto) {
-        requireOwner();
+        if(!room.steward||room.steward!==auth.player?.id)requireOwner();
         ensure(durationOf(room) > 0, '当前阶段没有倒计时');
         ensure(['pause','restart'].includes(data.mode), '计时操作无效');
       } else requireHost();
@@ -3419,6 +3454,7 @@ function serialize(room, auth) {
     code: room.code, hostName: room.hostName, version: room.version, rulesVersion: rulesOf(room),
     auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice, smartBots: !!room.smartBots,
     options:room.options,spectator:!!auth.spectator,locked:!!room.lock,
+    exchange:lobby?room.exchange||null:null,steward:room.steward||null,
     preset:room.preset||null,training:practiceSettings(room),chat:chatView(room,auth),whispers:privateTalks(room,me),whisperLimit:whisperLimit(room),
     lineup:room.lineup || {mode:'classic',ids:[]},
     draft:room.draft ? {picked:room.draft.picked,current:room.players[room.draft.picked.length].id,
