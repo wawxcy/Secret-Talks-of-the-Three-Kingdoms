@@ -1272,3 +1272,8 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 
 .suspicion.picked{color:#ffe09c;box-shadow:0 0 0 4px #c69d4919;background:#c69d4919}
 .mind-history .mind-reason{padding:8px 10px;border-left:2px solid #ae8245;background:#101715;color:#c7dbc9;font-size:13px}
+
+.secret-talk summary{cursor:pointer;color:#f4d297;font-weight:700}
+.talk-row{padding:12px 0;border-top:1px solid #bd99554a;overflow-wrap:anywhere}
+.talk-row input,.talk-row select{width:100%;margin:5px 0}
+.talk-row strong{color:#f6cf8a}

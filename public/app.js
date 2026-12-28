@@ -585,6 +585,7 @@ $('#confirm-ok').onclick = () => finishConfirm(true);
 $('#confirm-dialog').addEventListener('cancel', () => finishConfirm(false));
 
 function conceal() {
+  const talks=$('.secret-talk');if(talks)talks.open=false;
   const kit=$('details.kit');if(kit)kit.open=false;
   $('.bamboo-strip')?.remove();
   $('#dispatch')?.remove();
@@ -2508,7 +2509,7 @@ function renderGame() {
   if(reelTimer!=null){clearInterval(reelTimer);reelTimer=null}
   if (!state) return;
   const previousTools=$('.wrap')?.dataset?.step===state.stepId&&state.stepId&&!document.hidden&&!state.timerPausedAt?
-   ['.kit','.accord','.say-free','.field-skill'].map(k=>[k,$(k)?.open,Array.from($(k)?.querySelectorAll?.('select')||[],s=>s.value)]):[];
+   ['.secret-talk','.kit','.accord','.say-free','.field-skill'].map(k=>[k,$(k)?.open,Array.from($(k)?.querySelectorAll?.('select')||[],s=>s.value)]):[];
   $('#point-menu')?.remove();
   const {phase, code, players, gameNo, day, winner} = state;
   if(state.spectator){root.innerHTML=watchTable();return}
@@ -2524,8 +2525,8 @@ function renderGame() {
   const circle = inCouncil() && !gridMode;
   const boardPanel = `<section class="panel board-panel ${circle?'round-panel':''}"><div class="panel-head"><div><h2>${circle?'帐前军议':'群雄席位'}</h2><div class="tiny muted">${lobby ? state.auto ? '全员准备后自动发牌' : '八人准备就绪后，由主持人发牌' : circle ? '按席位顺时针落座 · 金框为当前发言人' : winner ? '终局亮牌 · 全部阵营已公开' : '武将公开 · 生者藏阵营 · 出局亮身份'}</div></div><div class="board-tools">${noteToggle}${councilTools()}<span class="tag">${lobby ? '静候会盟' : '八将一席'}</span></div></div>${circle ? councilTable() : `<div class="board">${board()}</div>`}</section>`;
   const main = lobby && state.training && state.smartBots ? trainingPanel() + boardPanel
-    : winner && state.recap ? recapPanel() + votingResult() + boardPanel
-    : inCouncil() ? boardPanel + treaties() + speakPanel() + actionPanel() + speechesPanel() + ordersPanel() + votingResult()
+    : winner && state.recap ? recapPanel() + whisperPanel() + votingResult() + boardPanel
+    : inCouncil() ? boardPanel + whisperPanel() + treaties() + speakPanel() + actionPanel() + speechesPanel() + ordersPanel() + votingResult()
     : actionPanel() + speechesPanel() + (activeDuel() || quickDuel() ? boardPanel + ordersPanel() : ordersPanel() + boardPanel) + votingResult();
   const mood = lobby ? 'lobby' : phase === 'ended' ? 'ended' : ['night','reading'].includes(phase) ? 'night' : ['voting','diaochan','balance','revote','rescue'].includes(phase) ? 'vote' : 'day';
   const moodBadge = mood === 'night' ? '<span class="mood-pill night">烛火营帐 · 夜</span>' : mood === 'day' ? '<span class="mood-pill day">八将议事 · 昼</span>' : mood === 'vote' ? '<span class="mood-pill vote">锁票决断</span>' : '';
@@ -2542,7 +2543,7 @@ function renderGame() {
   for(const [key,open,values] of previousTools){
     const panel=$(key);if(!panel||!open)continue;
     panel.open=true;
-    if(key==='.kit'||key==='.say-free')panel.querySelectorAll('select').forEach((s,i)=>{
+    if(key==='.kit'||key==='.say-free'||key==='.secret-talk')panel.querySelectorAll('select').forEach((s,i)=>{
       if(values[i]&&[...s.options].some(o=>o.value===values[i]))s.value=values[i];
     });
   }
@@ -2612,7 +2613,7 @@ function rules() {
     ${!state || hasOrders() ? '<p>军议时点「演示席立状」可让最多两名演示玩家表态。自动立状和自动投票各自随机选择，便于比较不同结果。撤销可收回上一次立状，已读到的信息无法收回。</p>' : ''}</div>`;
   $('#rules').showModal();
 }
-document.addEventListener('input',e=>{if(e.target.dataset?.field==='words'&&state?.you)currentForm().words=e.target.value});
+document.addEventListener('input',e=>{const k=e.target.dataset?.field;if((k==='words'||k?.startsWith('letter'))&&state?.you)currentForm()[k]=e.target.value});
 document.addEventListener('keydown', event => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
   const el = event.target.closest?.('.secret-envelope[data-action="toggle-secret"]');
@@ -2823,6 +2824,17 @@ document.addEventListener('click', async event => {
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
     case 'answerScheme':return send({type,id:b.dataset.id,accept:b.dataset.answer==='yes'});
     case 'question': return send({type:'question',speechId:b.dataset.id,move:b.dataset.move},'对方已回应，详见帐前议事');
+    case 'whisper':{
+      const row=b.closest('.talk-row'),mode=b.dataset.mode;
+      const id=b.dataset.id;
+      const data={type,id,mode:mode||row.querySelector('.talk-mode').value,target:row.querySelector('select.talk-target')?.value};
+      if(!mode){
+        data.index=Number(b.dataset.index);data.text=row.querySelector('input').value.trim();
+        if(!data.text)return toast('请先写下要说的话');
+        if(data.mode!=='talk'&&!data.target)return toast('请选所谈武将');
+      }
+      const draft=currentForm();if(await send(data)){delete draft['letter'+id];renderGame()}return;
+    }
     case 'parse-speech':{
       const f=currentForm();f.words=$('[data-field=words]').value.trim();
       if(!f.words)return toast('请先写一句话');
@@ -3003,10 +3015,11 @@ function teach(step){
 function canPoint(p){return !!state.you&&p.alive&&!['ended','lobby','reading'].includes(state.phase)}
 function commandBar(){
  if(!state.you||['reading','lobby','ended'].includes(state.phase))return '';
- const links=[...(state.you.card&&!state.you.card.spent&&state.phase==='discussion'?[['.kit','锦囊']]:[]),['.board-panel','席位'],['.private-panel','密令'],['#action-panel',voting()?'投票':'行动'],['.statement','发言'],['.diplomacy','盟约'],['.speeches','军议'],['.ledger','票簿']];
+ const links=[...(state.you.card&&!state.you.card.spent&&state.phase==='discussion'?[['.kit','锦囊']]:[]),['.board-panel','席位'],['.private-panel','密令'],['#action-panel',voting()?'投票':'行动'],['.statement','发言'],...(state.phase==='discussion'&&person(state.you.id)?.alive?[[ '.secret-talk','密谈']]:[]),['.diplomacy','盟约'],['.speeches','军议'],['.ledger','票簿']];
  return '<nav class="war-dock" aria-label="军议快捷栏">'+links.filter(([key])=>inCouncil()||!['.statement','.diplomacy','.speeches'].includes(key)).map(([key,title])=>'<button data-action="jump" data-id="'+key+'">'+title+'</button>').join('')+'<button data-action="book">军情簿</button></nav>';
 }
 function jumpPanel(key){
+ if(key==='.secret-talk'&&$('.secret-talk'))$('.secret-talk').open=true;
  if(key==='.kit'&&$('.kit'))$('.kit').open=true;
  const el=$(key);
  if(!el)return toast('此阶段暂无该项操作');
@@ -3582,3 +3595,22 @@ function openCase(n){
  });
 }
 boot();
+
+function whisperPanel(){
+ const ended=state.phase==='ended',me=state.you?.id;
+ if(!ended&&(state.phase!=='discussion'||!me||!person(me)?.alive))return '';
+ const rows=(state.whispers||[]).filter(t=>ended||t.day===state.day);
+ if(ended&&!rows.length)return '';
+ const seats=alive().map(p=>p.id),name=id=>esc(heroName(id));
+ const ask=!ended&&rows.filter(t=>t.from===me).length<(state.whisperLimit||1);
+ const pending=rows.filter(t=>t.status==='pending'&&t.to===me||t.status==='open'&&me===(t.lines.length%2?t.to:t.from)).length;
+ return '<details class="panel secret-talk"><summary>'+(ended?'终局密谈卷宗':'帐后密谈'+(pending?' · 待回复 '+pending:''))+'</summary><p class="tiny">发起即用一次机会，每人各说三句。双方可转述或说谎，终局公开全文。</p>'+
+ (ask?'<div class="talk-row"><select class="talk-target">'+optionList(seats.filter(id=>id!==me),'','选择密谈对象')+'</select><button data-action="whisper" data-mode="invite">递出密函</button></div>':'')+
+ rows.map(t=>{
+ const reply=!ended&&t.status==='open'&&me===(t.lines.length%2?t.to:t.from);
+ return '<article class="talk-row"><b>第'+t.day+'日 · '+name(t.from)+' 与 '+name(t.to)+' · '+({open:'交谈中',done:'已结束',pending:'候复',no:'婉拒'})[t.status]+'</b>'+
+ t.lines.map(l=>'<p><strong>'+name(l.actor)+'</strong> '+({intel:'情报',help:'求援',vote:'约票'}[l.kind]||'')+(l.target?'〔'+name(l.target)+'〕':'')+esc(l.text)+'</p>').join('')+
+ (!ended&&t.status==='pending'&&me===t.to?['yes','no'].map(k=>'<button data-action="whisper" data-id="'+t.id+'" data-mode="'+k+'">'+(k==='yes'?'接受':'婉拒')+'</button>').join(''):'')+
+ (reply?'<select class="talk-mode"><option value="talk">交谈</option><option value="intel">交换情报</option><option value="help">请求协助</option><option value="vote">约定首投</option></select><select class="talk-target">'+optionList(seats,'','所谈武将（交谈可不选）')+'</select><input data-field="letter'+t.id+'" maxlength="100" placeholder="写下密谈内容" value="'+esc(currentForm()['letter'+t.id]||'')+'"><button data-action="whisper" data-index="'+t.lines.length+'" data-id="'+t.id+'">私下发送</button>':'')+'</article>';
+ }).join('')+'</details>';
+}

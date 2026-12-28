@@ -29,3 +29,38 @@ function grammar(i){
 }
 for(let i=0;i<6;i++)test('语义拆分与历史关联 '+i,()=>{for(let j=0;j<16;j++)grammar(i*16+j)});
 if(process.argv.includes('--grammar'))for(let i=0;i<100000;i++)grammar(i);
+
+function desk(){
+ const r=g.beginStory(0),[p,q,z]=r.players;
+ r.phase='discussion';r.council={speeches:[],pacts:[],votes:{}};q.simulated=false;
+ const send=(a,mode,more={})=>g.action(r,{player:a},{type:'whisper',mode,id:r.whispers?.at(-1)?.id,...more});
+ return {r,p,q,z,send};
+}
+function sealed(i){
+ const {r,p,q,z,send}=desk();z.simulated=false;
+ send(p,'invite',{target:q.id});send(q,'yes');
+ const text='只说给你听'+i;
+ send(p,'talk',{text,index:0});
+ assert.equal(g.privateTalks(r,z).length,0);assert.equal(g.privateTalks(r,null).length,0);
+ assert.equal(g.privateTalks(r,q)[0].lines[0].text,text);
+ if(i%4===0){r.phase='ended';assert.equal(g.privateTalks(r,z).length,1)}
+}
+if(process.argv.includes('--sealed'))for(let i=0;i<100000;i++)sealed(i);
+for(const h of g.ALL_HEROES)test('密谈边界 '+h.name,()=>{
+ const {r,p,q,z,send}=desk();q.heroId=h.id;z.simulated=false;
+ send(p,'invite',{target:q.id});
+ assert.throws(()=>send(z,'yes'));assert.throws(()=>send(p,'yes'));
+ send(q,'yes');assert.throws(()=>send(p,'invite',{target:z.id}));
+ for(let i=0;i<6;i++){
+  const who=i%2?q:p;send(who,'talk',{text:'私密文本',index:i});assert.throws(()=>send(who,'talk',{text:'重复',index:i}));
+ }
+ assert.throws(()=>send(p,'talk',{text:'第七句',index:6}));
+ assert(!JSON.stringify(g.serialize(r,{player:z})).includes('私密文本'));
+ assert(JSON.stringify(g.serialize(r,{player:q})).includes('私密文本'));
+ assert(!JSON.stringify(g.serialize(r,{spectator:true})).includes('私密文本'));
+ r.phase='ended';assert.equal(g.privateTalks(r,z)[0].lines.length,6);
+});
+test('密谈婉拒及过期',()=>{
+ const {r,p,q,send}=desk();send(p,'invite',{target:q.id});send(q,'no');assert.throws(()=>send(q,'yes'));
+ r.day++;assert.throws(()=>send(p,'talk',{text:'昨天',index:0}));
+});

@@ -201,7 +201,7 @@ function tick(room) {
 
 // Only game state travels backwards. Storage revisions, invitation and request receipts survive undo.
 const SNAPSHOT_FIELDS = [
-  'weather','omens','scheme','chat','muted','draft','lineup','intrigue','legacyWindow','extraEvents',
+  'whispers','weather','omens','scheme','chat','muted','draft','lineup','intrigue','legacyWindow','extraEvents',
   'councilHistory',
   'phase', 'phaseStartedAt', 'timerPausedAt', 'timerPausedMs', 'day', 'gameNo', 'players',
   'logs', 'night', 'council', 'lastVote', 'voteHistory', 'declarations', 'nightHistory', 'winner', 'rulesVersion', 'dealId', 'botMemory'
@@ -394,7 +394,7 @@ function clearRound(room) {
   room.rulesVersion = RULES;
   room.dealId = null;
   room.winner = null;
-  room.chat=[];room.muted=[];
+  room.whispers=[];room.chat=[];room.muted=[];
   room.day = 0;
   room.logs = [];
   room.night = null;
@@ -2793,6 +2793,10 @@ function smartVote(room, bot, options) {
   }
   for(const s of statements)if(s.peer&&scores.has(s.peer)&&Math.abs(scores.get(s.peer))<90)scores.set(s.peer,scores.get(s.peer)+2);
   const chain=crossCheck(room,bot,statements);
+  for(const t of room.whispers||[])if(t.day===room.day&&t.to===bot.id&&bot.faction==='ally'){
+    const offer=t.lines.findLast(x=>x.agreed&&x.actor===bot.id);
+    if(offer&&Math.abs(scores.get(offer.target))<90)scores.set(offer.target,scores.get(offer.target)+trait.trust*2);
+  }
   const observations=scrutiny(room,bot,scores,statements,chain);
   const selfNote=chain.find(x=>x.id===bot.id);
   if(selfNote)mind={name:mind?.name||(bot.faction==='spy'?'审时度势':'改判'),why:[mind?.why,selfNote.reason].filter(Boolean).join(' ')};
@@ -2998,6 +3002,43 @@ function action(room, auth, data) {
   else if (room.phase === 'reading' && room.players.every(p => p.readCard)) beginNight(room);
   else shortenIfCollected(room);
 }
+const whisperLimit=r=>r.weather?.key==='messenger'?2:1;
+function privateTalks(r,p){
+ return (r.whispers||[]).filter(t=>r.phase==='ended'||(p&&[t.from,t.to].includes(p.id)));
+}
+function whisper(r,p,d){
+ ensure(r.phase==='discussion'&&p.alive&&!p.simulated&&!r.muted?.includes(p.id),'仅未被禁言的存活玩家可在军议密谈');
+ const all=r.whispers??=[];
+ if(d.mode==='invite'){
+  const q=getPlayer(r,d.target);
+  ensure(q!==p&&q.alive&&!q.proxy&&!r.muted?.includes(q.id),'请选择可交谈的其他存活席');
+  ensure(all.filter(t=>t.day===r.day&&t.from===p.id).length<whisperLimit(r),'今日密谈机会已用完');
+  const refused=q.simulated&&earlierConflict(r,p.id)&&nature(q,r.day).trust<=2;
+  all.push({id:uid(),day:r.day,from:p.id,to:q.id,status:q.simulated?(refused?'no':'open'):'pending',lines:[]});
+  return;
+ }
+ const t=privateTalks(r,p).find(t=>t.id===d.id&&t.day===r.day);
+ ensure(t,'此密谈不可用');
+ if(['yes','no'].includes(d.mode)){
+  ensure(p.id===t.to&&t.status==='pending','邀请已失效');
+  t.status=d.mode==='yes'?'open':'no';return;
+ }
+ ensure(t.status==='open'&&t.lines.length<6&&t.lines.length===d.index&&p.id===(d.index%2?t.to:t.from),'请等对方回复或刷新密谈');
+ const q=getPlayer(r,p.id===t.to?t.from:t.to);
+ ensure(q.alive&&!q.proxy,'对方暂时无法回复');
+ ensure(['intel','help','vote','talk'].includes(d.mode)&&typeof d.text==='string'&&d.text.trim()&&d.text.length<=100&&!/[\x00-\x1f\u202a-\u202e]/.test(d.text),'请写 1 至 100 字密谈');
+ const target=d.mode==='talk'?null:getPlayer(r,d.target);
+ ensure(!target||target.alive,'目标已出局');
+ t.lines.push({actor:p.id,text:d.text.trim(),kind:d.mode,target:target?.id});
+ if(q.simulated){
+  const scores=botSuspicion(r,q),trait=nature(q,r.day);
+  const agree=target&&target!==q&&((scores.get(target.id)||0)>-trait.trust*2||q.faction==='spy');
+  const n=target?heroTitle(r,target.id):'';
+  const answer=({vote:agree?'好，首投我会考虑'+n+'。':'我不会把这一票许给你。',help:agree?'我会留意'+n+'，别当众提我。':'这件事我不能应下。',intel:'关于'+n+'，我还得对照票簿。你有何凭据？',talk:['说下去，你想让我帮谁？','你说的我记下了。要约定票向吗？','话到此处，帐前见。'][d.index/2]})[d.mode];
+  t.lines.push({actor:q.id,text:TEMPER[q.heroId].reply+answer,kind:'reply',target:target?.id,agreed:!!agree&&d.mode==='vote'});
+ }
+ if(t.lines.length===6)t.status='done';
+}
 function chatModes(room,p){
  if(!p||['ended','draft','lobby','reading'].includes(room.phase))return [];
  if(!p.alive)return p.farewell?['farewell','gallery']:['gallery'];
@@ -3066,6 +3107,7 @@ function performAction(room, auth, data) {
     case 'interrogate':return interrogate(room,seat(),data);
     case 'question': return questionBot(room, seat(), data.speechId, data.move);
     case 'suspect': return submitSuspicion(room,seat(),data.target);
+    case 'whisper':ensure(!auth.host&&!data.actAs,'密谈仅限本人');return whisper(room,seat(),data);
     case 'chat':ensure(!auth.host&&!data.actAs,'请本人发言');return chatSend(room,seat(),data);
     case 'muteSeat':{
       if(room.auto)requireOwner();else requireHost();getPlayer(room,data.target);
@@ -3280,7 +3322,7 @@ function serialize(room, auth) {
     code: room.code, hostName: room.hostName, version: room.version, rulesVersion: rulesOf(room),
     auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice, smartBots: !!room.smartBots,
     options:room.options,spectator:!!auth.spectator,locked:!!room.lock,
-    training:practiceSettings(room),chat:chatView(room,auth),
+    training:practiceSettings(room),chat:chatView(room,auth),whispers:privateTalks(room,me),whisperLimit:whisperLimit(room),
     lineup:room.lineup || {mode:'classic',ids:[]},
     draft:room.draft ? {picked:room.draft.picked,current:room.players[room.draft.picked.length].id,
       choices:auth.host || me?.id===room.players[room.draft.picked.length].id ? room.draft.choices : []} : null,
@@ -3317,7 +3359,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  crossCheck,feintPlan,scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  privateTalks,crossCheck,feintPlan,scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner
