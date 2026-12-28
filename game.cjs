@@ -2055,7 +2055,8 @@ function smartSpeeches(room) {
       continue;
     }
     if (!text) text = `我想听${n}说说。${TEMPER[bot.heroId].ask}`;
-    const repeated=room.councilHistory?.at(-1)?.lines.some(s=>s.actor===bot.id&&s.text.endsWith(text));
+    const repeated=room.councilHistory?.slice(-2).some(h=>h.lines.some(s=>s.actor===bot.id&&s.text.endsWith(text)));
+    if(speeches.length>=2&&!challenged&&!order&&!room.council.duel&&nature(bot,room.day).attack<=2&&Math.abs(scores.get(target))<5)break;
     if (repeated&&speeches.length>=2&&Math.abs(scores.get(target))<8)break;
     if (repeated||speeches.some(s=>s.text.endsWith(text))) text = openings.pop()(n);
     say(bot, {target, text, stance:1});
@@ -2065,6 +2066,43 @@ function turnsUsed(speeches, id) {
   return speeches.filter(s => s.askedBy === id || (s.actor === id && s.intent && !s.freeQuestion)).length;
 }
 
+// Use only public turns directed at this seat, once per day. Keep facts outside flavour text.
+const voices20={
+ cao:['好，我记你这份人情。','再疑我一次也无妨，且看你拿什么服众。'],
+ liu:['多谢相助，我仍愿听听两边的道理。','我愿再解释一遍，还请容人把话说完。'],
+ guan:['今日相助之情，关某记下了。','关某行事，敢让诸位逐条核对。'],
+ zhang:['嘿，总算有人替俺说话了！','又是俺？把凭据摆上来！'],
+ zhuge:['多一人相助，仍要多一重印证。','旧疑未解，今日可有新证？'],
+ sima:['此时替我解围，倒有意思。','阁下如此留心于我，所求为何？'],
+ lv:['痛快！这份情我领了。','不服便当面来问！'],
+ diao:['难得有人肯听妾身说话。','又问起此事，可是有人从中挑拨？'],
+ zhao:['承蒙信任，云当据实相告。','我愿再答，莫让真凶乘隙。'],
+ zhou:['公瑾谢过。且留一分余地。','所疑仍旧，何不换个角度？'],
+ guo:['好意我领了，也许还能再试一人。','再想一步，若有人乐见你我相争呢？'],
+ sun:['有你这句话，我便放心几分。','同一个疑点，可有第二人印证？'],
+ xiang:['好，算你有眼光。','要问就问个明白，我奉陪！'],
+ xun:['多谢。我愿与君同查。','我愿将事情从头梳理。'],
+ huang:['老夫承你这份情。','老夫再答一次也无妨。'],
+ jia:['这份人情，日后如何还呢？','盯着我，旁人倒是清静了。']
+};
+function addressCouncil(r,b,peer,stance,base){
+ const lines=r.council?.speeches||[],before=[];
+ for(const d of r.councilHistory||[]){
+  if(d.day>=r.day)continue;
+  const prior=d.lines.findLast(s=>s.actor===peer&&s.target===b.id&&publicPosition(s));
+  const reply=d.lines.findLast(s=>s.actor===b.id&&s.askedBy===peer&&['support','doubt'].includes(s.move));
+  if(prior||reply)before.push({day:d.day,sign:prior?publicPosition(prior):reply.move==='support'?-1:1});
+ }
+ const last=before.at(-1),favoured=stance<0;
+ const familiar=last&&stance?('第'+last.day+'日你'+(last.sign>0?'质疑过我':'帮我说过话')+(last.sign*stance<0?'，今日却改了口。':'。')):'';
+ const repeat=lines.some(s=>s.actor===b.id&&s.text.includes(base))||
+  r.councilHistory?.at(-1)?.lines.some(s=>s.actor===b.id&&s.text.includes(base));
+ const prefix=familiar&&last.sign*stance<0?'你为何改了主意？':voices20[b.heroId][favoured?0:1];
+ const tag=earlierConflict(r,peer)&&favoured?'只是旧账还得对照票簿。':'';
+ if(!repeat&&!familiar)return base;
+ const candidate=familiar+prefix+tag+base;
+ return lines.some(l=>l.actor===b.id&&l.text===candidate)?'第'+r.day+'日，再问一句。'+base:candidate;
+}
 function answerStatement(room, line) {
   const bots = living(room).filter(p => p.simulated);
   if (!room.smartBots || !bots.length) return;
@@ -2091,7 +2129,8 @@ function answerStatement(room, line) {
       (past?'第'+day+'日'+named+'说过「'+past.text.slice(0,66)+'」。口供还要有旁证。':'这一天没有他的公开发言可核对。');
     stance=0;
   }else if (line.intent === 'expose') {
-    text = personal ? '我确实改过主意。若你认定改票就算内应，今天还请盯紧我的票。'
+    const temperament=nature(bot,room.day);
+    text = personal ? (temperament.deceit>=4?'改票确有其事。可有人趁我改票，悄悄把票投给了'+other+'？去核一核。':temperament.attack>=4?'我改过票。你敢把自己的票也摆出来吗？':'先前那句承诺我没做到。请看我今天的票。')
       : named + '，这笔账得说清楚。你是听了谁的话才改票？';
     if (!personal) target = line.target;
   } else if (line.intent === 'defend') {
@@ -2113,7 +2152,7 @@ function answerStatement(room, line) {
     text = agree ? '我也怀疑' + named + '，开票后咱们对一对。' : '我还要听' + named + '解释。眼下我更想投' + other + '。';
   }
   room.council.speeches.push({id:uid(), day:room.day, kind:'discussion', actor:bot.id,
-    respondsTo:line.id, target, stance, text:t.reply + text});
+    respondsTo:line.id, target, stance, text:personal?addressCouncil(room,bot,line.actor,line.stance,t.reply+text):t.reply+text});
 }
 
 // Reconstruct citations from the public record. Never accept a client-supplied quote.
@@ -2519,6 +2558,8 @@ function questionBot(room, player, speechId, move = 'ask') {
   } else if (move === 'support') {
     text = t.lead + `多谢${heroTitle(room,player.id)}。先听听其余人怎么说，别让我们的两句话替全桌定案。`;
   }
+  if(simpleRules(room))text=text.replace(/你敢当众立状，写下/,'你敢当众说出');
+  if(['support','doubt'].includes(move))text=addressCouncil(room,bot,player.id,move==='support'?-1:1,text);
   speeches.push({id:uid(), day:room.day, actor:bot.id, kind:'discussion', target:focus, stance,
     replyTo:speech.id, askedBy:player.id, move, text});
 }
@@ -3502,7 +3543,7 @@ function serialize(room, auth) {
   };
 }
 module.exports={
-  privateTalks,crossCheck,feintPlan,scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
+  addressCouncil,privateTalks,crossCheck,feintPlan,scrutiny,beginStory,storyView,chronicles,reaction,diversion,expedition,award,voteHistory,CARDS,playCard,ruse,nature,marchProgress,smartVote,dailyChallenge,WEATHER,drawWeather,eventsConfig,questionsFor,hypotheses,deductions,initiative,roomPassword, observer,presence, floorSeat,campaignScore, auditPacts, argumentPacket, disposition, lineupAdvice, intelWeight, ALL_HEROES, publicEvidence, spyPlan, tacticalSpeech, recommended, recollect, memoryInfluence,
   personalityChoice, weighComparison,
   personalScores, HEROES, PHASES, GameError, createRoom, createAutoRoom, creatorSeat, addPlayer, start, action, tick, hasReceipt, withReceipt, advanceRequest, authenticate,
   serialize, resolveNight, lockVotes, castSkill, submitNight, submitAttack, vote, checkWinner

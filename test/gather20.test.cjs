@@ -57,3 +57,17 @@ for(const [i,phase] of ['night','discussion','voting','revote','day_result'].ent
  assert.equal(g.serialize(r,{player:p}).duration,sec[i]);
  assert.throws(()=>doit('rhythm',{mode}));
 });
+
+function relationship(i){
+ const b={id:'general',heroId:g.ALL_HEROES[i%16].id},peer='guest';
+ const day=1+Math.floor(i/16)%5,stance=(i&16)?1:-1,same=!!(i&32),intent=(same?stance:-stance)>0?'accuse':'protect';
+ const old={actor:peer,target:b.id,intent,text:'公开'},r={day:day+1,council:{speeches:[]},councilHistory:[{day,lines:[old],evidence:[]}]};
+ const speak=()=>g.addressCouncil(r,b,peer,stance,'请再说一遍。');
+ const reply=speak();assert(reply.includes('第'+day+'日'));assert.equal(reply.includes('改了口'),!same);
+ assert.equal(reply.includes('帮我说过话'),intent==='protect');
+ r.whispers=[{from:peer,to:b.id,text:'秘密'}];r.players=[{id:peer,faction:'spy'}];r.botMemory={guest:[{spy:true}]};r.council.votes={guest:b.id};
+ assert.equal(speak(),reply);
+ r.councilHistory[0].lines[0].target='other';assert.equal(speak(),'请再说一遍。');
+}
+for(const [i,h] of g.ALL_HEROES.entries())test('回应关系与隐私 '+h.name,()=>{for(let j=0;j<4;j++)relationship(i+16*j)});
+if(process.argv.includes('--dialogue'))for(let i=0;i<300000;i++)relationship(i);
