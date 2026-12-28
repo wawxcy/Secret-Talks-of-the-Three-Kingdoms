@@ -1355,3 +1355,10 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
  .wrap .ledger.revealing .vote-totals,.wrap .ledger.revealing .ledger-adjustment,.wrap .ledger.revealing .ledger-result-bar{animation-delay:calc(var(--verdict) + 90ms)}
  .wrap .ledger.revealing .exile-seal{animation-delay:calc(var(--verdict) + 295ms)}
 }
+
+
+.dispatch-report{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;padding:18px;margin:18px 0;background:radial-gradient(ellipse at right top,#76582c54,transparent 62%),#142527;border:3px double #ad925c;color:#ede0c3}
+.dispatch-report h3,.dispatch-report p{margin:6px 0}.dispatch-report h3{font:600 22px var(--kai)}.dispatch-report strong{font:600 40px var(--kai);color:#f0ca86}
+.dispatch-report small{font-size:12px;color:#dac397}.dispatch-report b{color:#e3bd7b}
+.dispatch-report .roll-titles,.dispatch-report button{grid-column:1/-1}.dispatch-report details{font-size:13px;color:#ccc3ae}.dispatch-report summary{cursor:pointer}
+@media(max-width:400px){.dispatch-report{padding:10px;gap:5px}.dispatch-report strong{font-size:28px}.dispatch-report h3{font-size:18px}}

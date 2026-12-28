@@ -2260,7 +2260,7 @@ function recapPanel() {
     double && `挟令 · 曹操${double.finalTarget ? `投给${esc(heroName(double.finalTarget))}，计两票` : '弃票，未计票'}`].filter(Boolean);
   return `<section class="panel review" aria-label="终局复盘"><div class="panel-head"><h2>终局复盘</h2><span class="tiny muted">${nights.length} 夜 · ${verdicts.length} 份军令状</span></div>
     ${recapHighlights()}
-    ${honors()}${reviewCard()}${replayMind()}
+    ${honors()}${battlePanel()}${reviewCard()}${replayMind()}
     ${postGameLinks()}${afterAction()}
     <div class="ledger-days" role="group" aria-label="选择复盘日期">${days}</div>
     ${branchPanel(vote)}
@@ -2681,6 +2681,7 @@ document.addEventListener('click', async event => {
   if(type==='case-open')return openCase(Number(b.dataset.n));
   if(type==='analysis-open')return analysisDialog();
   if(type==='rating-save')return saveRating();
+  if(type==='battle-save')return saveBattle(b);
   if(type==='report-save')return exportReport();
   if(type==='analysis-close')return $('#analysis-dialog')?.close();
   if(type==='setup-room')return setupRoom();
@@ -3818,4 +3819,103 @@ function markNight(){
 }
 function finalRoster(players){
  return '<div class="unfurled">'+players.map((p,i)=>'<span style="--n:'+i+'" class="'+(p.faction==='spy'?'enemy':'')+'">'+esc(heroName(p.id))+'<b>'+(p.faction==='spy'?'内应':'盟军')+'</b></span>').join('')+'</div>';
+}
+
+
+// 战后论功。只把枚举与计数交给画布，绝不转存玩家输入。
+function battleSummary(s){
+ if(!reviewAllowed(s))return null;
+ const me=s.players.find(p=>p.id===s.you.id),hero=galleryHeroes.find(h=>h.id===me?.heroId);
+ if(!hero||me.retired)return null;
+ const id=me.id,won=me.faction===s.winner,spy=me.faction==='spy',camp=k=>s.players.find(p=>p.id===k)?.faction;
+ const votes=s.voteHistory||[],nights=s.recap.nights||[],titles=[],claims=s.recap.verdicts||[];
+ const marks=claims.filter(c=>c.actor===id&&['spy','ally'].includes(c.kind)&&typeof c.match==='boolean');
+ const number=n=>Number.isSafeInteger(n)&&n>0&&n<=100?n:0;
+ const add=(title,why)=>{if(!titles.some(t=>t.title===title))titles.push({title,why})};
+ let count=0,hits=0,kept=0,broken=0;
+ if(marks.length>=2&&marks.every(c=>c.match))add('神机妙算','至少两次阵营判断，全部命中');
+ if(spy&&won&&me.alive&&claims.some(c=>c.kind==='ally'&&c.target===id&&camp(c.actor)==='ally'))add('瞒天过海','曾有盟军立状认你为盟军，存活获胜');
+ const deaths=new Map();
+ const lost=(k,d,at)=>{if(k&&!deaths.has(k))deaths.set(k,{day:number(d),at})};
+ for(const n of nights){
+  if(!n.saved)lost(n.escort||n.target,n.day,'夜间');
+  if(camp(n.target)===me.faction&&((n.saved&&me.heroId==='guan'&&n.skills?.some(x=>x.actor===id&&!x.blocked))||n.escort===id))add('义薄云天','夜间成功保护同阵营武将');
+ }
+ for(const v of votes){
+  const d='第 '+number(v.day)+' 日',r=v.revote||v;
+  lost(v.executed,v.day,'军议');
+  if(v.saved&&v.executed===id&&camp(v.saved)===me.faction)add('义薄云天',d+'代同阵营武将出局');
+  for(const t of [v,v.revote].filter(Boolean)){
+   const b=t.ballots.find(x=>x.voter===id);
+   if(!b||t.forced?.includes(id)||!camp(b.originalTarget))continue;
+   count++;if(camp(b.originalTarget)!==me.faction)hits++;
+   if(r===t&&b.weight===1&&v.executed===b.finalTarget&&b.finalTarget===b.originalTarget&&camp(b.finalTarget)!==me.faction&&decidingBallots(r).has(id))
+    add('一票定江山',d+'投中出局对手，撤去此票会平票');
+  }
+  if(won&&!v.balance&&v.revote&&v.executed!==id&&v.counts?.[id]>0&&Math.max(...Object.values(v.counts))===v.counts[id])
+   add('绝地翻盘',d+'首投并列最高，加投脱险并获胜');
+  for(const t of v.pacts||[])if(t.actor===id&&!t.exempt){
+   if(t.broken){broken++;add('反目成仇',d+'本人投票与已生效的盟约不符')}else kept++;
+  }
+  if(spy&&camp(v.executed)==='ally'&&s.pastCouncils?.some(c=>c.day===v.day&&c.lines.some(l=>l.actor===id&&l.target===v.executed&&['accuse','expose'].includes(l.intent)))&&
+    r.ballots.some(b=>camp(b.voter)==='ally'&&b.finalTarget===v.executed&&!r.forced?.includes(b.voter)))
+    add('借刀杀人',d+'你指控的盟军被同伴投中并出局');
+ }
+ if(won&&me.alive&&s.players.filter(p=>p.faction===me.faction&&p.alive).length===1)add('孤胆英雄','终局本方仅你存活，取得胜利');
+ const departure=deaths.get(id);
+ const last=me.alive?number(s.day):departure?.day||0;
+ const score=(won?40:0)+(me.alive?15:0)+(me.skillUsed?15:0)+(count?Math.round(30*hits/count):0);
+ return {hero:hero.id,name:hero.name,skill:hero.skill,used:!!me.skillUsed,camp:spy?'内应':'盟军',won,score,hits,count,kept,broken,
+  turns:number(s.day),last,exit:me.alive?'存活至终局':departure?'第 '+last+' 日 · '+departure.at+'出局':'已出局',titles};
+}
+function battlePanel(){
+ const b=battleSummary(state);if(!b)return '';
+ return '<section class="dispatch-report"><div><small>三国密议　/　个人战报</small><h3>'+b.name+' · '+(b.titles[0]?.title||b.exit)+'</h3><p>'+b.camp+'　'+(b.won?'胜':'败')+'　｜　投中对手 '+b.hits+' / '+b.count+'</p></div><strong>'+b.score+'<small> 分</small></strong>'+
+ '<div class="roll-titles">'+b.titles.map(t=>'<p><b>'+t.title+'</b>　'+t.why+'</p>').join('')+
+ '<details><summary>查看计分与导出范围</summary>胜方 40 分，存活 15 分，发动技能 15 分，原始选票投中对方的比例折算 30 分，四舍五入。弃票、代填不计，有效票为零时该项为零。分数仅供本局回顾。称号记录事件先后，不推断动机。图片仅含武将和本局统计，最多展示三项称号。</details></div>'+
+ '<button class="primary" data-action="battle-save">保存个人战报 · PNG</button></section>';
+}
+async function battlePicture(b){
+ const canvas=document.createElement('canvas');canvas.width=1080;canvas.height=1440;
+ const c=canvas.getContext('2d'),gold='#e4bf7f',paper='#f9eed5',accent=b.camp==='盟军'?'#183b3a':'#54251f';
+ const fill=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
+ const type=(t,x,y,size,color=paper,align='left')=>{c.fillStyle=color;c.font='600 '+size+'px "KaiTi","STKaiti","Microsoft YaHei",serif';c.textAlign=align;c.fillText(t,x,y,align==='center'?285:900)};
+ fill('#111b1e',0,0,1080,1440);fill(accent,0,0,1080,700);
+ const img=new Image();
+ try{
+  const art=getComputedStyle(document.documentElement).getPropertyValue('--'+(b.hero==='lv'?'lubu':b.hero)+'-art').trim();
+  const url=art.match(/^url\(["']?([^"')]+)/)?.[1];
+  if(!url||!(/^data:image\/webp;base64,/.test(url)||/^\/(heroes\/)?[a-z]+\.webp$/.test(url)))throw Error();
+  img.src=url;await img.decode();c.drawImage(img,315,0,830,830);
+ }catch{type(b.name[0],590,470,340,'#ffffff25')}
+ const fade=c.createLinearGradient(300,0,790,0);fade.addColorStop(0,accent);fade.addColorStop(1,accent+'00');fill(fade,0,0,1080,700);
+ const shade=c.createLinearGradient(0,360,0,770);shade.addColorStop(0,'#111b1e00');shade.addColorStop(1,'#111b1e');fill(shade,0,360,1080,485);
+ c.lineWidth=2;c.strokeStyle=gold;c.strokeRect(36,36,1008,1368);c.strokeRect(45,45,990,1350);
+ type('三 国 密 议',88,130,40,gold);type('群雄聚首    /    个人战报',90,191,26);
+ type(b.name,80,392,112);type(b.camp+'   ·   '+(b.won?'获胜':'落败'),92,487,52,gold);
+ type('历经 '+b.turns+' 日    '+b.exit,90,570,34);
+ fill('#9b422c',90,626,176,58);type('战后论功',109,667,34);
+ type(b.titles[0]?.title||'八席会盟',90,791,82,gold);
+ type('本局 '+b.score+' 分',765,782,38);
+ fill(gold,92,837,892,1);
+ for(const [i,[name,value]] of [['投中对手',b.hits+' / '+b.count],[b.skill,b.used?'已发动':'未发动'],['盟约履行',b.kept+' / '+(b.kept+b.broken)]].entries()){
+  type(name,238+300*i,909,32,gold,'center');type(value,238+300*i,984,48,paper,'center');
+ }
+ fill(gold,92,1034,892,1);
+ const marks=b.titles.length?b.titles:[{title:'军议记录',why:b.count?'本人有效选票 '+b.count+' 张，投向对方 '+b.hits+' 张':'本局无有效主动选票'}];
+ marks.slice(0,3).forEach((m,i)=>{type(m.title,93,1113+i*69,34,gold);type(m.why,310,1113+i*69,29)});
+ type('胜方 40  ·  存活 15  ·  发动技能 15  ·  票向命中率 × 30',93,1343,27,'#afbaac');
+ return canvas;
+}
+async function saveBattle(button){
+ const b=battleSummary(state);if(!b)return;
+ const key=reportKey(state);button.disabled=true;
+ try{
+  const canvas=await battlePicture(b);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  if(!blob)throw Error();
+  if(!reviewAllowed(state)||reportKey(state)!==key)return;
+  const link=document.createElement('a'),url=URL.createObjectURL(blob);
+  link.href=url;link.download='三国密议-'+b.name+'-个人战报.png';link.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
+ }catch{toast('战报保存失败，请检查浏览器的下载权限。')}finally{button.disabled=false}
 }
