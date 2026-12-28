@@ -36,7 +36,7 @@ function teamChoice(room, executor, target) {
 }
 
 // Use the real startup, render and event handlers. The room read is a snapshot, just like JSON over HTTP.
-async function screen(room, player = null, {reducedMotion = false, localStorage} = {}) {
+async function screen(room, player = null, {reducedMotion = false, localStorage, playback} = {}) {
   const events = {};
   const addEventListener = (name, listener) => { events[name] = listener; };
   const root = {setAttribute() {}, removeAttribute() {}};
@@ -77,16 +77,20 @@ async function screen(room, player = null, {reducedMotion = false, localStorage}
   const playedVoices = [], pendingAudio = [];
   class MockAudio {
     constructor(src) { this.src = src; this.volume = 1; this.currentTime = 0; this.paused = false; }
-    play() { playedVoices.push(this.src); return Promise.resolve(); }
+    play() { this.paused = false; if (playback) playback.audio = this; playedVoices.push(this.src); return Promise.resolve(); }
     pause() { this.paused = true; }
   }
-  await app.runInNewContext({
+  const context = vm.createContext({
     document, roomClient, window: {localStorage, addEventListener, scrollTo() {}, matchMedia: () => ({matches: reducedMotion}), Audio: MockAudio},
     location: new URL('http://localhost/'), history: {replaceState() {}}, URL, URLSearchParams,
     setInterval(listener, delay) { if (delay === 1200) events.poll = listener; },
-    setTimeout(fn, delay) { if (delay > 0 && delay <= 200) { pendingAudio.push(fn); return pendingAudio.length; } return 0; },
+    setTimeout(fn, delay) {
+      if (playback && fn.name === 'finishScene') { playback.finish = fn; return -1; }
+      if (delay > 0 && delay <= 200) { pendingAudio.push(fn); return pendingAudio.length; } return 0; },
     clearTimeout(id) { if (id && pendingAudio[id - 1]) pendingAudio[id - 1] = null; }
   });
+  await app.runInContext(context);
+  if (playback) playback.preview = id => vm.runInContext(`playSkillScene(${JSON.stringify(id)}, true, null, true)`, context);
   const ui = {
     get html() { return root.innerHTML; },
     get career() { return nodes['#career-data'].innerHTML; },
@@ -946,3 +950,26 @@ test('主持点将在玩家端同步，切换详情保留标记，开始投票�
   await guest.poll();
   assert.equal(game.serialize(room,auth(liu)).council.floor,null);
 });
+
+for (const id of ['xun', 'jia']) {
+  test(`V0.18.4 ${id} 标准演出等候语音自然结束，跳过时立即停声`, async () => {
+    const {room, cao} = night();
+    const playback = {};
+    const ui = await screen(room, cao, {playback});
+    playback.preview(id);
+    ui.flushVoices();
+    assert.equal(playback.audio.src, `/audio/voices/${id}.mp3`);
+    playback.finish();
+    assert.equal(ui.skillPlaying, true);
+    playback.audio.ended = true;
+    playback.finish();
+    assert.equal(ui.skillPlaying, false);
+    playback.audio.ended = false;
+    playback.preview(id);
+    ui.flushVoices();
+    assert.equal(playback.audio.paused, false);
+    await ui.click('skip-skill-scene');
+    assert.equal(playback.audio.paused, true);
+    assert.equal(ui.skillPlaying, false);
+  });
+}

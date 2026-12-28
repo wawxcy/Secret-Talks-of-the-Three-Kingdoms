@@ -423,7 +423,10 @@ const voice = (() => {
     if (delay <= 0) start();
     else delayTimer = setTimeout(start, delay);
   }
-  return {preload, play, stop, adjust(){ if(current)current.volume=volume('voices'); }};
+  function playing(key) {
+    return !!current && current === pool.get(key) && !current.paused && !current.ended;
+  }
+  return {preload, play, stop, playing, adjust(){ if(current)current.volume=volume('voices'); }};
 })();
 
 // Presentation stays outside #app: unrelated room updates cannot restart the scene.
@@ -531,7 +534,17 @@ function playSkillScene(kind, manual = false, day = null, preview = false) {
   skillScene.showModal();
   sfx.skill(kind, diaoHit);
   voice.play(voiceKey, 60);
-  if (!still) skillTimer = setTimeout(closeSkillScene, dur);
+  if (!still) {
+    // A cold audio device can start late. Only automatic dismissal may wait for the tail.
+    const waitForVoice = pace === 'normal' && (voiceKey === 'xun' || voiceKey === 'jia');
+    const deadline = Date.now() + dur + 1200;
+    function finishScene() {
+      if (waitForVoice && voice.playing(voiceKey) && Date.now() < deadline) {
+        skillTimer = setTimeout(finishScene, 60);
+      } else closeSkillScene();
+    }
+    skillTimer = setTimeout(finishScene, dur);
+  }
 }
 scene?.addEventListener('cancel', closeDuel);
 skillScene?.addEventListener('cancel', closeSkillScene);
