@@ -21,9 +21,14 @@ const app=require('node:fs').readFileSync(require('node:path').join(__dirname,'.
 const read=Function(app.slice(app.indexOf('function readCouncil('),app.indexOf('function plainSpeech('))+';return readCouncil')();
 const cast=g.ALL_HEROES.map((p,i)=>({...p,heroId:p.id,seat:i+1}));
 function grammar(i){
- const p=cast[i%16],q=cast[(i+1)%16],n=p.name;
+ const p=cast[i%16],q=cast[(i%16+1+Math.floor(i/96)%15)%16];
+ const lineup=[p,q,...cast.filter(h=>h!==p&&h!==q).slice(0,6)];
+ const lead=Math.floor(i/1440)%8;
+ const seats=lineup.map((h,j)=>({...h,seat:(lead+j)%8+1}));
+ const n=Math.floor(i/11520)%2?p.name:(lead+1)+(i%2?'号':'席');
  const example=[['我没说'+n+'是内应','否认指控'],['先别投'+n+'，听听他的解释','暂缓放逐'],['如果'+n+'有问题，'+q.name+'也脱不了干系','条件假设'],[n+'，你为什么突然改票','追问票向'],['昨天'+n+'不是说查过他了吗','核对旧话'],['我刚才判断错了，'+n+'更可疑','改口']][Math.floor(i/16)%6];
- const x=read(example[0],cast,null,[{day:1,lines:[{actor:p.id,text:'已核对'}]}],2);
+ const prefix=['诸位，','请听我说。','先听我一言，','等等！','主公，'][Math.floor(i/23040)%5];
+ const x=read(prefix+example[0],seats,null,[{day:1,lines:[{actor:p.id,text:'已核对'}]}],2);
  assert.equal(x.target,p.id);assert.equal(x.nuance,example[1]);assert.equal(x.intent,x.nuance==='改口'?'accuse':'probe');
  if(x.nuance==='核对旧话')assert.match(x.reference,/已核对/);
 }

@@ -3162,7 +3162,7 @@ function watchTable(){
  const name=id=>esc(person(id)?.name||'');
  return '<main class="panel watch"><button data-action="home">离开观战</button><h2>观战 · '+esc(state.phaseName)+'</h2><p>只读席 · '+state.players.length+' / 8 人</p>'+
  state.players.map(p=>'<p>'+p.seat+' 席 · '+name(p.id)+' '+esc(state.heroes.find(h=>h.id===p.heroId)?.name||'')+(p.alive?'':' · 出局')+(p.faction?(p.faction==='ally'?' · 盟军':' · 内应'):'')+'</p>').join('')+
- spectatorReview()+tableLeague()+'<h3>公开军议</h3>'+ [...(state.council?.speeches||[]),...state.chat.messages].map(m=>'<p>'+name(m.actor)+'　'+esc(m.text||'')+'</p>').join('')+logsPanel()+'</main>';
+ spectatorReview()+tableLeague()+(state.phase==='ended'?whisperPanel():'')+'<h3>公开军议</h3>'+ [...(state.council?.speeches||[]),...state.chat.messages].map(m=>'<p>'+name(m.actor)+'　'+esc(m.text||'')+'</p>').join('')+logsPanel()+'</main>';
 }
 function management(){
  if(solo||state.practice||allDemo())return '';
@@ -3623,10 +3623,10 @@ function whisperPanel(){
  if(!ended&&(state.phase!=='discussion'||!me||!person(me)?.alive))return '';
  const rows=(state.whispers||[]).filter(t=>ended||t.day===state.day);
  if(ended&&!rows.length)return '';
- const seats=alive().map(p=>p.id),name=id=>esc(heroName(id));
+ const seats=ended?[]:alive().map(p=>p.id),name=id=>esc(heroName(id));
  const ask=!ended&&rows.filter(t=>t.from===me).length<(state.whisperLimit||1);
  const pending=rows.filter(t=>t.status==='pending'&&t.to===me||t.status==='open'&&me===(t.lines.length%2?t.to:t.from)).length;
- return '<details class="panel secret-talk"><summary>'+(ended?'终局密谈卷宗':'帐后密谈'+(pending?' · 待回复 '+pending:''))+'</summary><p class="tiny">发起即用一次机会，每人各说三句。双方可转述或说谎，终局公开全文。</p>'+
+ return '<details class="panel secret-talk"><summary>'+(ended?'终局密谈卷宗':'帐后密谈'+(pending?' · 待回复 '+pending:''))+'</summary><p class="tiny">'+(ended?'密谈已解封。请对照票簿核实双方承诺。':'发起即用一次机会，每人各说三句。双方可转述或说谎，终局公开全文。')+'</p>'+
  (ask?'<div class="talk-row"><select class="talk-target">'+optionList(seats.filter(id=>id!==me),'','选择密谈对象')+'</select><button data-action="whisper" data-mode="invite">递出密函</button></div>':'')+
  rows.map(t=>{
  const reply=!ended&&t.status==='open'&&me===(t.lines.length%2?t.to:t.from);

@@ -3,15 +3,15 @@
 const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads');
 const assert=require('node:assert/strict');
 const modes=['classic','random','draft','all'];
-const batch=5000,focus=process.argv.includes('--four');
+const batch=5000,focus=process.argv.includes('--four'),tides=process.argv.includes('--tides');
 if(isMainThread){
  const n=Number(process.argv[2]||2000000);
  assert(Number.isInteger(n/(4*batch)));
  const rows=modes.map(mode=>({mode,games:0,ally:0,days:0,kits:0,weather:0,rosters:new Set()}));
  let next=0,done=0;
- const workers=Math.min(12,n/batch);
+ const workers=Math.min(tides?4:12,n/batch);
  Promise.all(Array.from({length:workers},()=>new Promise((resolve,reject)=>{
-  const w=new Worker(__filename,{workerData:{batch,focus}});
+  const w=new Worker(__filename,{workerData:{batch,focus,tides}});
   const assign=()=>{if(next*batch>=n)w.postMessage(null);else w.postMessage(next++)};
   w.on('message',x=>{
    const r=rows[x.mode];
@@ -58,7 +58,8 @@ if(isMainThread){
     a.lineup={mode:'custom',ids:four.concat(combos[i%12870].filter(x=>!four.includes(x)).slice(-4))};
    }
    a.kits=workerData.focus||i%8>=4;
-   if(i%16>=8)g.eventsConfig(a,'storm');
+   if(workerData.tides)g.eventsConfig(a,'tides');
+   else if(i%16>=8)g.eventsConfig(a,'storm');
    g.start(a);g.beginNight(a);
    for(let k=0;k<120&&a.phase!=='ended';k++){now+=250000;assert(g.tick(a),'stalled '+a.phase)}
    assert.equal(a.phase,'ended');assert.equal(new Set(a.players.map(p=>p.heroId)).size,8);
@@ -72,6 +73,11 @@ if(isMainThread){
      if(['xun','sima','zhuge'].includes(id)&&skill.targets.includes(n.veil))assert.equal(skill.result,'情报受阻');
      if(id==='xun')assert.equal(new Set(skill.targets).size,3);
     }
+   }
+   if(workerData.tides){
+    assert(a.omens.length>0&&a.omens.length<=2);
+    assert.equal(new Set(a.omens.map(e=>e.key)).size,a.omens.length);
+    for(const e of a.omens)assert(a.events.keys.includes(e.key));
    }
    r.games++;r.ally+=Number(!spies);r.kits+=+a.kits;r.weather+=+!!a.events;r.days+=a.day;
    r.rosters.add(a.players.map(p=>p.heroId).sort().join('+'));
