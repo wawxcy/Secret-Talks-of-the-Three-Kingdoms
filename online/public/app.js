@@ -1081,19 +1081,39 @@ function treaties(){
  '<select aria-label="针对谁" data-field="pactTarget">'+optionList(ids,f.pactTarget,'针对谁')+'</select><button class="secondary" data-action="propose">公开提议</button></div><small>每次提议占一次发言。应允免费，首投可反悔，锁票后核对。</small>':'';
  return entries||form?'<section class="panel diplomacy"><div class="panel-head"><h2>合纵连横</h2><span class="tag">公开盟约</span></div>'+entries+(form?'<details class="accord" '+(f.pactPeer||f.pactTarget||f.pactKind||state.story?'open':'')+'><summary>提出盟约</summary>'+form+'</details>':'')+'</section>':'';
 }
-function readCouncil(text,seats,context){
+function readCouncil(text,seats,context,history=[],day=1){
+ const parts=text.split(/[，,。；;！？!?]|但是|不过|改为/).map(s=>s.trim()).filter(Boolean);
+ const details=parts.map(s=>({text:s,...parseClause(s,seats,context)}));
+ const full=parseClause(text,seats,context);
+ const last=details.at(-1);
+ const shift=/改口|刚才.*错|收回|改为|但是|不过/.test(text);
+ const d=shift&&last?.target&&last.intent?{...full,...last}:full;
+ const refDay=day-(d.time==='昨日'?1:d.time==='前日'?2:0);
+ const ref=history.find(h=>h.day===refDay)?.lines.findLast(s=>s.actor===d.target);
+ if(ref&&d.time!=='本轮')d.reference='第'+refDay+'日公开发言（供对照） '+ref.text;
+ if(shift)d.nuance='改口';
+ return {...d,details};
+}
+function parseClause(text,seats,context){
  const alias={cao:'孟德|曹孟德|曹贼',liu:'玄德|刘皇叔',guan:'云长|关二爷|关公',zhang:'翼德',lv:'奉先|温侯',zhuge:'孔明|卧龙',sima:'仲达',diao:'貂蝉',zhao:'子龙',zhou:'公瑾|周郎',guo:'奉孝',sun:'仲谋',xun:'文若',jia:'文和',huang:'汉升',xiang:'孙夫人|香香'};
  const hits=seats.map(p=>[p.id,text.search(new RegExp([p.name,alias[p.heroId],p.seat+'号',p.seat+'席'].filter(Boolean).join('|')))]).filter(x=>x[1]>=0).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
  if(!hits.length&&/他|她|此人/.test(text)&&seats.some(p=>p.id===context))hits.push(context);
  const choices=[['defend',/我不是内应|我没动|为自己|我是盟军/],['protect',/相信|担保|支持|保住|好人|我保|无辜/],['rally',/号票|我投|首投|一起投|放逐/],['expose',/改票|变票/],['accuse',/怀疑|内应|可疑|勾结|一伙|互保|有鬼|质疑|狼/],['probe',/试探|怎么看|为何|为什么|说说|交代/]];
  const tags=choices.filter(([,re])=>re.test(text)).map(x=>x[0]);
- const intent=tags.includes('defend')?'defend':tags.length===1&&!/不信|不投|别投|不是|未必|不怀疑|不支持|反对|不觉得/.test(text)?tags[0]:'';
- return {intent,target:hits[0]||'',peer:intent==='accuse'&&hits.length===2?hits[1]:'',time:/昨日|昨天|昨晚/.test(text)?'昨日':/前天|前日/.test(text)?'前日':'本轮',evidence:/互保|保对方|互相支持/.test(text)?'相互支持':/票/.test(text)?'票向':/盟约|背约/.test(text)?'盟约':'口头判断',uncertain:!intent||hits.length>2||!hits.length&&intent!=='defend'};
+ let intent=tags.includes('defend')?'defend':tags.length===1&&!/不信|不投|别投|不是|未必|不怀疑|不支持|反对|不觉得/.test(text)?tags[0]:'';
+ let nuance='';
+ if(/没说|没指控|没有说|不曾说|不认为|不觉得|并非/.test(text)){intent='probe';nuance='否认指控'}
+ else if(/不怀疑/.test(text)){intent='';nuance='否认怀疑，立场待确认'}
+ else if(/先别投|暂缓|先不投|别急着投|先听.{0,8}解释/.test(text)){intent='probe';nuance='暂缓放逐'}
+ else if(/如果|假如|倘若/.test(text)&&hits.length===2){intent='probe';nuance='条件假设'}
+ else if(/改票|变票/.test(text)&&/怎么|为何|为什么|理由|突然/.test(text)){intent='probe';nuance='追问票向'}
+ else if(/昨天|昨日|前天|前日/.test(text)&&/查过|说过|不是说|说了/.test(text)){intent='probe';nuance='核对旧话'}
+ return {intent,nuance,target:hits[0]||'',peer:intent==='accuse'&&hits.length===2?hits[1]:'',time:/昨日|昨天|昨晚/.test(text)?'昨日':/前天|前日/.test(text)?'前日':'本轮',evidence:/互保|保对方|互相支持/.test(text)?'相互支持':/票/.test(text)?'票向':/盟约|背约/.test(text)?'盟约':'口头判断',uncertain:!intent||hits.length>2||!hits.length&&intent!=='defend'};
 }
 function plainSpeech(f){
  const d=f.parsed,ids=alive().map(p=>p.id).filter(id=>id!==state.you.id);
  return '<details class="say-free" '+(d||f.words?'open':'')+'><summary>自由发言 · 本地识别</summary><input data-field="words" maxlength="120" placeholder="我怀疑曹操和司马懿是一伙的" value="'+esc(f.words)+'"><button data-action="parse-speech">识别发言</button>'+
- (d?'<p>'+d.time+' · '+d.evidence+' · '+(d.uncertain?'请手动指定意图和对象':'核对后再公开')+'</p><label>意图<select data-field="speechIntent"><option value="">请选择</option>'+Object.entries(intentions).map(([k,v])=>'<option value="'+k+'" '+(d.intent===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>对象<select data-field="speechFirst">'+optionList(ids,d.target)+'</select></label><label>关联质疑（可选）<select data-field="speechPeer">'+optionList(ids,d.peer,'不关联')+'</select></label><button class="primary" data-action="confirm-speech">确认公开原文与立场</button>':'')+'</details>';
+ (d?'<p>'+d.details.map(c=>esc(c.text)+' → '+esc(c.nuance||intentions[c.intent]||'待核对')).join('<br>')+'</p>'+(d.reference?'<p>'+esc(d.reference)+'</p>':'')+'<p>'+(d.nuance?esc(d.nuance)+' · ':'')+'公开主意图 · '+d.time+' · '+d.evidence+' · '+(d.uncertain?'请手动指定意图和对象':'核对后再公开')+'</p><label>意图<select data-field="speechIntent"><option value="">请选择</option>'+Object.entries(intentions).map(([k,v])=>'<option value="'+k+'" '+(d.intent===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>对象<select data-field="speechFirst">'+optionList(ids,d.target)+'</select></label><label>关联质疑（可选）<select data-field="speechPeer">'+optionList(ids,d.peer,'不关联')+'</select></label><button class="primary" data-action="confirm-speech">确认公开原文与立场</button>':'')+'</details>';
 }
 function speakPanel() {
   if (state.phase !== 'discussion' || !state.you || !person(state.you.id)?.alive) return '';
@@ -2807,7 +2827,7 @@ document.addEventListener('click', async event => {
       const f=currentForm();f.words=$('[data-field=words]').value.trim();
       if(!f.words)return toast('请先写一句话');
       const seats=alive().filter(p=>p.id!==state.you.id).map(p=>({...p,name:getHero(p.heroId).name}));
-      f.parsed=readCouncil(f.words,seats,state.council.speeches.at(-1)?.actor);f.checked=f.words;
+      f.parsed=readCouncil(f.words,seats,state.council.speeches.at(-1)?.actor,state.pastCouncils,state.day);f.checked=f.words;
       return renderGame();
     }
     case 'confirm-speech':{

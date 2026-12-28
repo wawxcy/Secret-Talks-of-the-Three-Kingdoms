@@ -2024,7 +2024,18 @@ function answerStatement(room, line) {
   const other = heroTitle(room, choice);
   const evidence = earlierConflict(room, line.actor);
   let target = choice, stance = 1, text;
-  if (line.intent === 'expose') {
+  if(line.intent==='probe'&&/没说|没有说|不怀疑|不认为|不觉得|并非|没指控|不曾说/.test(line.text)){
+    stance=0;text='听明白了，'+speaker+'并未认定'+named+'有罪。我想听的是，你现在信谁？';
+  }else if(line.intent==='probe'&&/先别投|暂缓|先不投|别急着投|解释/.test(line.text)){
+    stance=0;text=personal?'容我说完。我的疑点在'+other+'，先听听他的票向。':'我愿听'+named+'解释，再决定首投。';
+  }else if(line.intent==='probe'&&/改票|变票|查过|说过|不是说|说了/.test(line.text)){
+    const day=room.day-(/前日|前天/.test(line.text)?2:1);
+    const past=room.councilHistory.find(h=>h.day===day)?.lines.findLast(l=>l.actor===line.target);
+    const vote=voteHistory(room).find(v=>v.day===day)?.ballots.find(b=>b.voter===line.target&&!b.masked);
+    text=/改票|变票/.test(line.text)?(earlierConflict(room,line.target)|| (vote?'第'+day+'日'+named+'首投'+(vote.originalTarget?heroTitle(room,vote.originalTarget):'弃票')+'，这不能单独证明改票。':'没有可用的旧票，别急着下定论。')):
+      (past?'第'+day+'日'+named+'说过「'+past.text.slice(0,66)+'」。口供还要有旁证。':'这一天没有他的公开发言可核对。');
+    stance=0;
+  }else if (line.intent === 'expose') {
     text = personal ? '我确实改过主意。若你认定改票就算内应，今天还请盯紧我的票。'
       : named + '，这笔账得说清楚。你是听了谁的话才改票？';
     if (!personal) target = line.target;
@@ -2321,7 +2332,7 @@ function speak(room, player, {intent, target, words:raw, peer}) {
   const self = intent === 'defend';
   const person = self ? player : getPlayer(room, target);
   ensure(person.alive && (self || person.id !== player.id), '请选择其他存活武将');
-  ensure(!speeches.some(s => s.actor === player.id && s.intent === intent && s.target === person.id), '你已作过相同表态');
+  ensure(!speeches.some(s => s.actor === player.id && s.intent === intent && s.target === person.id && !(intent==='probe' && typeof raw==='string' && !s.text.startsWith('「'+raw.trim()+'」'))), '你已作过相同表态');
   const name = heroTitle(room, person.id);
   const fact = earlierConflict(room, person.id);
   if (intent === 'expose') ensure(fact, '尚无可核实的改票记录');
