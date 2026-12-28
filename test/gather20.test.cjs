@@ -47,3 +47,13 @@ test('临时管理员不能踢人、移交或查看房主身份',()=>{
  assert.throws(()=>act(r,q,'kick',{playerId:p.id}));assert.throws(()=>act(r,q,'handover',{id:q.id}));
  assert(!g.serialize(r,{player:q}).host);g.advanceRequest(r,{player:p});assert.equal(r.steward,null);
 });
+
+for(const [mode,sec] of [['quick',[30,60,20,20,10]],['standard',[45,120,35,35,20]],['deep',[75,180,60,60,30]]])
+for(const [i,phase] of ['night','discussion','voting','revote','day_result'].entries())test('节奏 '+mode+phase,()=>{
+ const {r,p,q,doit}=lobby(8);assert.throws(()=>act(r,q,'rhythm',{mode}));doit('rhythm',{mode});
+ for(const a of r.players)act(r,a,'ready',{ready:true});
+ for(const a of r.players)act(r,a,'readCard');
+ r.phase=phase;
+ assert.equal(g.serialize(r,{player:p}).duration,sec[i]);
+ assert.throws(()=>doit('rhythm',{mode}));
+});

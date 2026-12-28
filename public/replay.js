@@ -192,13 +192,20 @@ function durationOf(room) {
  if(room.weather?.key==='fast'&&['rescue','balance','diaochan'].includes(room.phase))return Math.ceil(normal/2);
  return normal;
 }
+const RHYTHM={
+ quick:{night:30,discussion:60,voting:20,revote:20,defense:12,day_result:10},
+ standard:{night:45,discussion:120,voting:35,revote:35,defense:20,day_result:20},
+ deep:{night:75,discussion:180,voting:60,revote:60,defense:35,day_result:30}
+};
 function baseDuration(room) {
-  const standard = room.durations?.[room.phase] ?? DURATIONS[room.phase] ?? 0;
+  const tuned=room.mission||room.story||room.expedition?null:RHYTHM[room.rhythm]?.[room.phase];
+  const standard = tuned ?? room.durations?.[room.phase] ?? DURATIONS[room.phase] ?? 0;
   if (!room.auto) return standard;
   if (['bequest','balance'].includes(room.phase) && specialActor(room)?.simulated) return 3;
   if (room.phase === 'intrigue' && room.intrigue.targets.every(id => getPlayer(room,id).simulated)) return 3;
   const solo = room.players.filter(p => !p.simulated).length === 1;
   if (room.autoCollected) return solo ? 3 : 5;
+  if (tuned&&!(solo&&room.phase==='defense'&&getPlayer(room,room.council.speaker).simulated))return tuned;
   if (!solo||room.options&&['discussion','voting','revote'].includes(room.phase)) return standard;
   if (room.phase === 'discussion') return room.practice && room.difficulty === 'easy' ? 60 : 30;
   if (room.phase === 'day_result') return 6;
@@ -1201,6 +1208,7 @@ function meetingSettings(room,x){
  ensure(room.phase==='lobby'&&!room.practice,'只能在多人准备阶段设置');
  ensure(x&&[30,60,90,120,180].includes(x.talk)&&[20,35,60].includes(x.vote)&&Object.hasOwn(LEVELS,x.level)
  &&['full','short','off'].includes(x.effects),'设置无效');
+ room.rhythm=null;
  room.options={talk:x.talk,vote:x.vote,watch:x.watch===true,proxy:x.proxy===true&&!!room.auto,ordered:x.ordered===true,effects:x.effects,level:x.level};
  room.watchKey=room.options.watch?room.watchKey||token():null;
  room.difficulty=x.level;
@@ -3189,6 +3197,14 @@ function performAction(room, auth, data) {
     case 'oneBot':
       if(room.auto)requireOwner();else requireHost();
       ensure(!room.practice,'仅用于好友房');addOneBot(room);return;
+    case 'rhythm':{
+      if(room.auto)requireOwner();else requireHost();
+      ensure(room.phase==='lobby'&&!room.mission&&!room.story&&!room.expedition&&typeof data.mode==='string'&&Object.hasOwn(RHYTHM,data.mode),'无效节奏');
+      room.rhythm=data.mode;
+      if(room.options){room.options.talk=RHYTHM[data.mode].discussion;room.options.vote=RHYTHM[data.mode].voting}
+      for(const p of room.players)if(!p.simulated)p.lobbyReady=false;
+      room.history=[];return;
+    }
     case 'preset':
       if(room.auto)requireOwner();else requireHost();
       return selectRules(room,data.preset);
@@ -3455,7 +3471,7 @@ function serialize(room, auth) {
     auto: !!room.auto, ownerId: room.ownerId ?? null, practice: !!room.practice, smartBots: !!room.smartBots,
     options:room.options,spectator:!!auth.spectator,locked:!!room.lock,
     exchange:lobby?room.exchange||null:null,steward:room.steward||null,
-    preset:room.preset||null,training:practiceSettings(room),chat:chatView(room,auth),whispers:privateTalks(room,me),whisperLimit:whisperLimit(room),
+    rhythm:room.rhythm||null,preset:room.preset||null,training:practiceSettings(room),chat:chatView(room,auth),whispers:privateTalks(room,me),whisperLimit:whisperLimit(room),
     lineup:room.lineup || {mode:'classic',ids:[]},
     draft:room.draft ? {picked:room.draft.picked,current:room.players[room.draft.picked.length].id,
       choices:auth.host || me?.id===room.players[room.draft.picked.length].id ? room.draft.choices : []} : null,

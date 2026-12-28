@@ -1230,7 +1230,7 @@ function councilTable() {
     const badge = !p.alive ? (p.faction === 'spy' ? '内应' : '盟军') + ' · 出局'
       : contender ? (p.id === duel[0] ? '挑战者' : '应战者') : state.council.doubleVoter === p.id ? '挟令 ×2' : '';
     const canMark = !isHost() && !me && (notesVisible || !notes.size);
-    return `<article class="hero-card ring-seat ${me?'self':''} ${called?'speaking':''} ${!p.alive?'dead':''} ${contender?'duel-candidate':duel?'duel-dim':''}" data-seat-id="${p.id}">
+    return `<article class="hero-card ring-seat ${me?'self':''} ${called?'speaking':''} ${view.line?.target===p.id?'mentioned':''} ${!p.alive?'dead':''} ${contender?'duel-candidate':duel?'duel-dim':''}" data-seat-id="${p.id}">
       <button class="seat-face speech-avatar hero-${h.id} ${me?myFrame(h.name):''}" data-action="point" data-id="${p.id}" aria-label="点选${h.name}">${p.alive?movingPortrait(h.id,p.seat):''}</button>
       <span class="seat-no">${p.seat}${me?' · 你':''}</span>
       ${badge ? `<small class="seat-badge">${badge}</small>` : ''}
@@ -1471,7 +1471,7 @@ function actorActions(a, p, h) {
     if(!runoff&&state.council.pin===p.id)return pinBallot(p,a,f);
     const ids = runoff ? state.council.tied : state.council.duel || alive().map(p => p.id);
     return `<h3>${runoff ? (state.lastVote?.balance ? '制衡加投' : '平票加投') : '写下你的放逐票'}</h3><p class="tiny muted">${runoff ? '只能投给候选者，每人一票。再次平票则无人出局。' : state.council.duel ? '搦战生效，只能选择两名候选人。' : '可以投给任何存活者，包括自己。'}可弃票，锁票前可以修改。</p>
-      <label class="field"><span>投票目标</span><select data-field="voteTarget">${optionList(ids, f.voteTarget, '弃票')}</select></label>
+      ${ballotPicker(ids,f,a)}<label class="field"><span>投票目标</span><select data-field="voteTarget">${optionList(ids, f.voteTarget, '弃票')}</select></label>
       <button class="primary wide" data-action="submit-vote">${p.voted ? '修改选票' : '提交选票'}</button>${p.voted ? `<div class="submit-status">✓ 当前选票为 ${esc(label(a.vote))}</div>` : ''}`;
   }
   if (['rescue', 'diaochan'].includes(state.phase) && h.timing === state.phase && !a.skillUsed) {
@@ -2449,7 +2449,7 @@ function autoGuide() {
   const paused = state.timerPausedAt != null, owner = isOwner(), active = person(state.you.id).alive;
   const waiting = players.filter(p => phase === 'reading' ? !p.readCard : p.alive && (phase === 'night' ? !p.ready : !p.voted));
   let line, buttons = '';
-  if (paused) line = owner ? '已暂停，继续后大家才能提交行动。' : '已暂停，等待房主恢复计时。';
+  if (paused) line = (owner||state.steward===state.you.id) ? '已暂停，继续后大家才能提交行动。' : '已暂停，等待房主恢复计时。';
   else if (phase === 'lobby') line = state.practice ? '演示席自动行动和投票。准备后就能看牌。' : '八人准备好后自动发牌。房主也参与推理。';
   else if (phase === 'reading') line = `读牌不限时，还等 ${waiting.length} 人确认。`;
   else if (phase === 'ended') line = owner ? '本局已结束。保留座次，再抽一次武将和阵营。' : '一起翻看票簿，等房主开启新局。';
@@ -2471,6 +2471,7 @@ function autoGuide() {
     buttons += `<button class="secondary small" data-action="timer">${paused ? '继续计时' : '暂停计时'}</button>`;
     if (paused) buttons += '<button class="secondary small" data-action="timer-restart">重新计时</button>';
   }
+  if(phase==='night'&&state.you?.nightReady&&!autoCollected)line='个人行动已交。请核对团队选择，等待其他席位。';
   if (owner && phase === 'ended'&&!state.branching&&!state.expedition) buttons = '<button class="primary small" data-action="reset">保留席位，再开一局</button>';
   return `<section class="auto-guide${paused ? ' paused' : ''}" aria-label="自动主持"><div class="guide-line"><b>自动主持</b>${state.smartBots && state.players.some(p => p.simulated) ? '<span class="tag ai-badge">智能推理 AI</span>' : ''}<span>${line}</span></div>${buttons ? `<div class="guide-tools">${buttons}</div>` : ''}</section>`;
 }
@@ -2564,7 +2565,7 @@ function renderGame() {
     <div class="clock-wrap"><div id="clock" class="clock">${winner ? `${alive().filter(p => p.faction === 'ally').length} : ${alive().filter(p => p.faction === 'spy').length}` : '— —'}</div><div id="clock-label" class="tiny muted">${winner ? '存活盟军 / 内应' : lobby ? '等待发牌' : phase === 'reading' ? '尚未计时' : '阶段计时'}</div></div></section>
     ${voting()?'<div class="sealed-count" aria-label="本轮投票进度">'+alive().map(p=>'<i class="'+(p.voted?'sealed':'')+'"></i>').join('')+'<span>已封票 '+alive().filter(p=>p.voted).length+' / '+alive().length+'</span></div>':''}${result}${winner&&reviewAllowed(state)?ratingPanel():''}${storyPanel()}${marchPanel()}${rewindPanel()}${lobby ? '' : trainingPanel()}${coachBanner()}${autoGuide()}${duelBanner()}${phaseNote()}${state.rulesVersion === '0.2' ? '<div class="notice">本局沿用 V0.2 的换票与平票规则，重开后启用新版。</div>' : ''}
     ${state.rulesVersion === '0.3' ? '<div class="notice">本局沿用 V0.3 规则，重开后可立军令状、查看终局复盘。</div>' : ''}
-    <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?rulesPanel()+lineupPanel()+weatherSettings():weatherCard()+beginnerGuide()}${main}</div>
+    <main data-table="${circle}" class="layout ${winner && state.recap ? 'reviewing' : ''}"><div class="main-stack">${lobby?rulesPanel()+rhythmPanel()+lineupPanel()+weatherSettings():weatherCard()+beginnerGuide()}${main}</div>
     <aside class="side-stack">${isHost() ? hostPanel() : privatePanel()}${management()}${invitePanel()}${logsPanel()}</aside></main>${commandBar()}${footer()}</div>`;
   for(const [key,open,values] of previousTools){
     const panel=$(key);if(!panel||!open)continue;
@@ -2657,6 +2658,7 @@ document.addEventListener('change', event => {
   if (!key || !actor()) return;
   const f = currentForm();
   f[key] = el.type === 'checkbox' ? el.checked : el.value;
+  if (key === 'voteTarget')refreshBallot(f.voteTarget);
   if (key === 'orderKind' && !orderTargets(f.orderKind, actor().id).includes(f.orderTarget)) f.orderTarget = '';
   if (key === 'intent') f.speakTarget = '';
   if (['useSkill','orderKind','orderTarget','intent','speakTarget','pactKind'].includes(key)) renderGame();
@@ -2674,6 +2676,12 @@ document.addEventListener('click', async event => {
   if(type==='setup-room')return setupRoom();
   if(type==='load-room')return setupRoom(savedTable());
   if(type==='dispatch')return showDispatch();
+  if(type==='ballot-pick'||(type==='point'&&voting()&&$('[data-field=voteTarget]'))){
+    const field=$('[data-field=voteTarget]'),id=b.dataset.id;
+    if(!field||![...field.options].some(o=>o.value===id))return toast('该席不在本轮候选范围内');
+    field.value=id;currentForm().voteTarget=id;refreshBallot(id);
+    if(type==='point')jumpPanel('#action-panel');return;
+  }
   if(type==='point')return pointSeat(b.dataset.id);
   if(type==='jump')return jumpPanel(b.dataset.id);
   if(type==='learn')return teach(0);
@@ -2853,6 +2861,7 @@ document.addEventListener('click', async event => {
     case 'oneBot':return send({type});
     case 'exchange':return send({type,id:b.dataset.id});
     case 'exchangeReply':return send({type,id:b.dataset.id,accept:b.dataset.accept==='yes'});
+    case 'rhythm':return send({type,mode:b.dataset.id});
     case 'preset':return send({type,preset:b.dataset.id},'规则已更新，请重新准备');
     case 'events':return send({type,mode:b.dataset.mode,keys:Array.from(document.querySelectorAll('.omen-pool input:checked'),e=>e.value)},'已调整玩法');
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
@@ -3410,7 +3419,7 @@ function recountNote(v){
 function pinBallot(p,a,f){
  const ids=state.council.duel||alive().map(x=>x.id);
  if(p.voted)return '<div class="notice">定军 · 首投已锁定，搦战令目标失效时可重选。</div>';
- return '<div class="notice">黄忠定军 · 请提前锁定首投，提交后不能修改。<select data-field="voteTarget">'+optionList(ids,f.voteTarget,'弃票')+'</select><button data-action="submit-vote">锁定首投</button></div>';
+ return '<div class="notice">黄忠定军 · 请提前锁定首投，提交后不能修改。'+ballotPicker(ids,f,a)+'<select data-field="voteTarget">'+optionList(ids,f.voteTarget,'弃票')+'</select><button data-action="submit-vote">锁定首投</button></div>';
 }
 
 function showStory(){
@@ -3714,4 +3723,21 @@ function seatTools(lobby,manage){
  if(manage&&state.players.length<8)html+='<button class="small" data-action="oneBot">增加一名陪练</button>';
  if(manage&&savedTable())html+='<button class="small" data-action="load-room">载入常用设置</button>';
  return html+'</div>';
+}
+
+function rhythmPanel(){
+ if(state.training?.mission||state.story||state.expedition)return '';
+ const tunes=[['quick','快速','60 / 20'],['standard','标准','120 / 35'],['deep','深度','180 / 60']];
+ return '<section class="panel"><h3>对局节奏</h3><p class="tiny">军议 / 投票秒数 · '+(state.rhythm?'事件可能临时调整时限':'当前沿用房间时限')+'</p><div class="rhythm">'+tunes.map(([key,title,d])=>'<button data-action="rhythm" data-id="'+key+'" aria-pressed="'+(state.rhythm===key)+'" '+(isHost()||isOwner()?'':'disabled')+'>'+title+'<small>'+d+'</small></button>').join('')+'</div></section>';
+}
+function ballotPicker(ids,f,a){
+ const pinned=state.phase!=='revote'&&state.council.pin===a.id;
+ const weight=state.phase!=='revote'&&state.council.doubleVoter===a.id?2:1;
+ return '<div class="ballot-grid">'+ids.map(id=>'<button type="button" data-action="ballot-pick" data-id="'+id+'" aria-pressed="'+(f.voteTarget===id)+'"><i class="speech-avatar hero-'+person(id).heroId+'"></i>'+esc(heroName(id))+'</button>').join('')+'</div><p class="vote-summary"><strong id="vote-preview">'+(f.voteTarget?esc(heroName(f.voteTarget)):'弃票')+'</strong> · 有效票重 '+weight+' · '+(pinned?'定军，提交即锁定':'锁票前可改')+'</p>';
+}
+function refreshBallot(id){
+ const preview=$('#vote-preview');
+ if(!preview)return;
+ preview.textContent=id?heroName(id):'弃票';
+ for(const b of document.querySelectorAll('.ballot-grid button'))b.setAttribute('aria-pressed',String(id===b.dataset.id));
 }
