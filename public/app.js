@@ -755,6 +755,8 @@ async function refresh() {
 async function act(data, expected, message) {
   if (busy || !session) return false;
   const active = session, epoch = privacyEpoch;
+  const observed=tracking&&state?.you&&state.phase!=='ended'&&tracking.key===reportKey(state)?tracking:null;
+  if(observed)observed.tries++;
   busy = true;
   root.setAttribute('aria-busy', 'true');
   try {
@@ -768,6 +770,7 @@ async function act(data, expected, message) {
     return true;
   } catch (error) {
     if (active !== session) return false;
+    if(observed&&error.status>=400&&error.status<500)observed.rejected++;
     if (error.retryable || error.paused) {connected = false;recordFault('retry')}
     updateClock();
     if (epoch === privacyEpoch) toast(error.message);
@@ -2355,7 +2358,7 @@ function votingResult() {
     </div>
     <div class="ledger-result-bar"><p class="ledger-result">${outcome()}</p>${replayLiu}${vote.executed ? '<span class="exile-seal">放逐</span>' : ''}</div>
     ${vote.executed?'<div class="farewell">'+expression(person(vote.executed).heroId,false)+'<div><b>'+heroName(vote.executed)+' · '+(person(vote.executed).faction==='spy'?'内应':'盟军')+'</b><p>'+esc([...((state.pastCouncils||[]).find(h=>h.day===vote.day)?.lines|| (state.day===vote.day?state.council?.speeches||[]:[]))].reverse().find(s=>s.actor===vote.executed)?.text||'此席未留发言。')+'</p><small>当日最后发言</small></div></div>':''}
-    ${isRevealing?'<div class="tally-track">'+(runoff||vote).ballots.map((b,i)=>'<span class="'+(pivotal.has(b.voter)?'deciding':'')+'" style="--n:'+i+'">'+(b.masked?'暂隐':b.finalTarget?heroName(b.finalTarget)+' +'+b.weight:'弃票')+'</span>').join('')+'</div>':''}
+    ${isRevealing?'<div class="tally-track">'+(runoff||vote).ballots.map((b,i)=>'<span class="'+(pivotal.has(b.voter)?'deciding':'')+'" style="--n:'+i+';--call:'+calls.times[i]+'ms">'+(b.masked?'暂隐':heroName(b.voter)+' → '+(b.finalTarget?heroName(b.finalTarget)+' +'+b.weight:'弃票'))+'</span>').join('')+'</div>':''}
     ${recountNote(vote)}${vote.fog?'<p>大雾弥漫 · 首投明细次日揭晓</p>':''}${totals(vote, '首投')}
     ${(vote.pacts||[]).map(r=>'<p class="parchment '+(r.broken?'broken':'')+'">'+esc(r.fact)+'</p>').join('')}
     ${changed ? `<div class="ledger-adjustment"><span>${changed}</span>${replayDiao}</div>` : ''}
@@ -3477,11 +3480,39 @@ function sanitizedReport(raw){
   hero:hero(raw.hero),won:raw.won===true,used:raw.used===true,hit:typeof raw.hit==='boolean'?raw.hit:null,
   kit:typeof raw.kit==='boolean'?raw.kit:null,lineup:array(raw.lineup).map(hero).filter(Boolean).slice(0,8),
   seconds:Object.fromEntries(phases.filter(k=>Number.isFinite(raw.seconds?.[k])).map(k=>[k,int(raw.seconds[k])])),
+  paceStats:raw.paceStats?{
+   wait:int(raw.paceStats.wait),tries:int(raw.paceStats.tries),rejected:Math.min(int(raw.paceStats.tries),int(raw.paceStats.rejected)),
+   lines:int(raw.paceStats.lines),repeats:Math.min(int(raw.paceStats.lines),int(raw.paceStats.repeats))
+  }:null,
   partial:!!raw.partial,errors:array(raw.errors).filter(k=>['network','retry','script'].includes(k)),
   skills:array(raw.skills).filter(x=>hero(x?.hero)).map(x=>({day:int(x.day),hero:hero(x.hero),phase:phases.includes(x.phase)?x.phase:'discussion'})),
   votes:array(raw.votes).map(x=>({day:int(x?.day),runoff:!!x?.runoff,ballots:array(x?.ballots).slice(0,8).map(b=>[hero(b?.[0]),hero(b?.[1]),b?.[2]===2?2:1])})),
   scores:array(raw.scores).slice(0,6).map(v=>int(v)>=1&&v<=5?v:0)
  };
+}
+function repeatedSpeech(s){
+ const bots=new Set(s.players.filter(p=>p.simulated).map(p=>p.id)),byActor=new Map(),seen=new Set();
+ let lines=0,repeats=0;
+ for(const l of [...(s.pastCouncils||[]).flatMap(d=>d.lines),...(s.council?.speeches||[])]){
+  if(!bots.has(l.actor)||!l.id||seen.has(l.id)||typeof l.text!=='string')continue;
+  seen.add(l.id);
+  const text=l.text.replace(/[\s\p{P}]/gu,'');
+  if(!text)continue;
+  if(!byActor.has(l.actor))byActor.set(l.actor,new Set());
+  const said=byActor.get(l.actor);
+  lines++;if(said.has(text))repeats++;said.add(text);
+ }
+ return {lines,repeats};
+}
+function observePace(c,s,now){
+ if(c.phase&&!c.paused){
+  const delta=Math.max(0,now-c.at);
+  c.ms[c.phase]=(c.ms[c.phase]||0)+delta;
+  if(c.due!=null)c.waitMs+=Math.max(0,now-Math.max(c.due,c.at));
+ }
+ c.at=now;c.phase=s.phase;c.paused=s.timerPausedAt!=null;
+ const timed=s.auto&&!s.autoCollected&&['night','voting','revote'].includes(s.phase)&&s.duration>0;
+ c.due=timed&&Number.isFinite(s.phaseStartedAt)?now+s.phaseStartedAt+(s.timerPausedMs||0)+s.duration*1000-(s.serverNow??now):null;
 }
 function reviewSnapshot(s,clock,version){
  const p=s.players.find(x=>x.id===s.you.id),id=k=>s.players.find(x=>x.id===k)?.heroId;
@@ -3503,15 +3534,15 @@ function reviewSnapshot(s,clock,version){
  return sanitizedReport({version,hero:p.heroId,won:s.winner===p.faction,used:p.skillUsed,hit:evaluateSeat(s,p).hit,
   kit:s.you.card?!!s.you.card.spent:null,mode:s.story?'story':s.expedition?'march':s.practice?'practice':'room',
   lineup:s.players.map(p=>p.heroId).sort(),seconds:Object.fromEntries(Object.entries(clock.ms).map(([k,v])=>[k,Math.round(v/1000)])),
+  paceStats:{...repeatedSpeech(s),tries:clock.tries,rejected:clock.rejected,wait:Math.round(clock.waitMs/1000)},
   errors:clock.errors,partial:clock.partial,skills,votes});
 }
 function trackReview(s,now){
  if(!s.you||!s.dealId||s.branching||s.isHost||s.spectator||s.phase==='lobby')return;
  const key=reportKey(s);
- if(tracking?.key!==key)tracking={key,ms:{},errors:[],partial:s.phase!=='reading',at:now};
+ if(tracking?.key!==key)tracking={key,ms:{},errors:[],partial:s.phase!=='reading',at:now,tries:0,rejected:0,waitMs:0};
  const c=tracking;
- if(c.phase&&!c.paused)c.ms[c.phase]=(c.ms[c.phase]||0)+Math.max(0,now-c.at);
- c.at=now;c.phase=s.phase;c.paused=!!s.timerPausedAt;
+ observePace(c,s,now);
  if(!reviewAllowed(s))return;
  const rows=reportRows();if(rows.some(r=>r.key===key))return;
  const data=reviewSnapshot(s,c,info.version);
@@ -3522,7 +3553,7 @@ function ratingPanel(){
  if(!data)return '';
  return '<details class="panel rating"><summary>本局反馈 · 自愿填写 · 仅保存在本机</summary><p>1 分最低，5 分最高。可只选感兴趣的项目。</p><div class="rate-items">'+
  ['趣味','阵营平衡','陪练表现','操作顺手','节奏','再玩意愿'].map((name,i)=>'<label>'+name+'<select aria-label="'+name+'">'+[0,1,2,3,4,5].map(v=>'<option value="'+v+'" '+(v===data.scores?.[i]?'selected':'')+'>'+(v?v+' 分':'跳过')+'</option>').join('')+'</select></label>').join('')+
- '</div><div class="button-row"><button data-action="rating-save">保存评分</button><button data-action="analysis-open">本机统计</button><button data-action="report-save">导出本局诊断</button></div><p class="tiny">文件包含版本、阵容、本人武将与胜负、各阶段用时、技能、票簿、异常类别和已保存评分。请自行决定是否分享。</p></details>';
+ '</div><div class="button-row"><button data-action="rating-save">保存评分</button><button data-action="analysis-open">本机统计</button><button data-action="report-save">导出本局诊断</button></div><p class="tiny">文件包含版本、阵容、本人武将与胜负、各阶段用时、技能、票簿、补交等待、操作与重复发言次数、异常类别和已保存评分。请自行决定是否分享。</p></details>';
 }
 function saveRating(){
  if(!reviewAllowed(state))return;
@@ -3542,6 +3573,9 @@ function analysisDialog(){
  const rows=reportRows().filter(r=>r?.data).map(r=>sanitizedReport(r.data)),sample=rows.filter(r=>!r.partial);
  const pct=(n,t)=>t?Math.round(n/t*100)+'%':'—',avg=a=>a.length?(a.reduce((s,x)=>s+x,0)/a.length).toFixed(1):'—';
  const kits=rows.filter(r=>r.kit!==null),stars=rows.map(r=>r.scores[5]).filter(Boolean);
+ const timed=sample.filter(x=>x.paceStats),stats=timed.map(x=>x.paceStats);
+ const sum=key=>stats.reduce((n,x)=>n+x[key],0);
+ const stage=(...phases)=>avg(timed.map(x=>phases.reduce((n,k)=>n+(x.seconds[k]||0),0)));
  const combos=new Map();
  for(const r of rows){
   const key=r.lineup.map(id=>galleryHeroes.find(h=>h.id===id).name).join(' · ');
@@ -3549,6 +3583,9 @@ function analysisDialog(){
  }
  d.innerHTML='<button class="small" data-action="analysis-close">返回</button><h2>本机军报 · '+rows.length+' 局</h2><p>最近 100 局亲自入席记录，含剧情和征战。时长按本页完整观察的对局估算，扣除主持暂停。</p>'+
  '<div class="survey-grid"><span>平均用时<b>'+avg(sample.map(x=>Object.values(x.seconds).reduce((a,b)=>a+b,0)/60))+' 分钟</b></span><span>锦囊使用<b>'+pct(kits.filter(x=>x.kit).length,kits.length)+'</b></span><span>再玩意愿<b>'+avg(stars)+' / 5</b></span></div>'+
+ '<details class="rhythm-report"><summary>节奏与操作 · '+stats.length+' 局完整记录</summary><p>每局累计均值　夜间 '+stage('night')+' 秒　军议 '+stage('discussion')+' 秒　投票含加投 '+stage('voting','revote')+' 秒</p>'+
+ '<p>等候补交 '+avg(stats.map(x=>x.wait))+' 秒 / 局　｜　请求被拒 '+sum('rejected')+' / '+sum('tries')+'　｜　陪练原话重复 '+pct(sum('repeats'),sum('lines'))+'（'+sum('repeats')+' / '+sum('lines')+'）</p>'+
+ '<p class="tiny">补交按本机观察的夜间与投票超时估算，不计暂停和锁票。请求只计入席后的操作，拒绝按 4xx 响应统计。重复按同一陪练在本局公开军议中去掉标点和空格后的相同发言计算，仅保留次数。</p></details>'+
  '<p>个人选将与战绩 · 命中只计可明确判断的技能，未使用或不适用显示 —。</p><table><thead><tr><th>武将</th><th>出场</th><th>胜率</th><th>发动</th><th>命中</th></tr></thead><tbody>'+
  galleryHeroes.map(h=>{const all=rows.filter(r=>r.hero===h.id),t=all.filter(r=>r.hit!==null&&r.used);
  return '<tr><td>'+h.name+'</td><td>'+all.length+' · '+pct(all.length,rows.length)+'</td><td>'+pct(all.filter(x=>x.won).length,all.length)+'</td><td>'+pct(all.filter(x=>x.used).length,all.length)+'</td><td>'+pct(t.filter(x=>x.hit).length,t.length)+'</td></tr>'}).join('')+
@@ -3880,7 +3917,7 @@ async function battlePicture(b){
  const c=canvas.getContext('2d'),gold='#e4bf7f',paper='#f9eed5',accent=b.camp==='盟军'?'#183b3a':'#54251f';
  const fill=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
  const type=(t,x,y,size,color=paper,align='left')=>{c.fillStyle=color;c.font='600 '+size+'px "KaiTi","STKaiti","Microsoft YaHei",serif';c.textAlign=align;c.fillText(t,x,y,align==='center'?285:900)};
- fill('#111b1e',0,0,1080,1440);fill(accent,0,0,1080,700);
+ fill('#111b1e',0,0,1080,1440);fill(accent,0,0,1080,840);
  const img=new Image();
  try{
   const art=getComputedStyle(document.documentElement).getPropertyValue('--'+(b.hero==='lv'?'lubu':b.hero)+'-art').trim();
@@ -3888,7 +3925,7 @@ async function battlePicture(b){
   if(!url||!(/^data:image\/webp;base64,/.test(url)||/^\/(heroes\/)?[a-z]+\.webp$/.test(url)))throw Error();
   img.src=url;await img.decode();c.drawImage(img,315,0,830,830);
  }catch{type(b.name[0],590,470,340,'#ffffff25')}
- const fade=c.createLinearGradient(300,0,790,0);fade.addColorStop(0,accent);fade.addColorStop(1,accent+'00');fill(fade,0,0,1080,700);
+ const fade=c.createLinearGradient(300,0,790,0);fade.addColorStop(0,accent);fade.addColorStop(1,accent+'00');fill(fade,0,0,1080,840);
  const shade=c.createLinearGradient(0,360,0,770);shade.addColorStop(0,'#111b1e00');shade.addColorStop(1,'#111b1e');fill(shade,0,360,1080,485);
  c.lineWidth=2;c.strokeStyle=gold;c.strokeRect(36,36,1008,1368);c.strokeRect(45,45,990,1350);
  type('三 国 密 议',88,130,40,gold);type('群雄聚首    /    个人战报',90,191,26);

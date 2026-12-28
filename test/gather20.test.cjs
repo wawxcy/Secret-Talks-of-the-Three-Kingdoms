@@ -132,3 +132,24 @@ if(process.argv.includes('--cards'))test('万局核对战报',()=>{
   assert.equal(card.count,entries.length);assert.equal(card.hits,entries.filter(x=>r.players.find(p=>p.id===x.originalTarget).faction!==player.faction).length);
  }
 });
+
+
+const {observePace,repeatedSpeech,sanitizedReport}=ui20(['observePace','repeatedSpeech','sanitizedReport'],{galleryHeroes:g.ALL_HEROES});
+for(const phase of ['voting','night','revote','discussion','defense'])test('补交等待估算 '+phase,()=>{
+ const c={ms:{},waitMs:0},s={auto:true,phase,phaseStartedAt:11000,serverNow:13000,duration:20};
+ observePace(c,s,2000);observePace(c,{...s,serverNow:33000,timerPausedAt:33000},22000);
+ observePace(c,{...s,serverNow:43000,timerPausedMs:10000},32000);
+ observePace(c,{...s,autoCollected:true,serverNow:45000},34000);observePace(c,{phase:'ended'},38000);
+ assert.equal(c.ms[phase],26000);assert.equal(c.waitMs,['voting','night','revote'].includes(phase)?4000:0);
+});
+test('发言重复只按同一陪练的不同公开记录统计',()=>{
+ const lines=['进！','进。','进','进','  '].map((text,i)=>({actor:['a','a','b','c','a'][i],id:'s'+i,text}));
+ const sample={players:[{id:'a',simulated:true},{id:'b',simulated:true},{id:'c'}],pastCouncils:[{lines}],council:{speeches:lines},whispers:lines};
+ assert.deepEqual(repeatedSpeech(sample),{lines:3,repeats:1});
+});
+test('诊断拒绝写入自由文本、负数与异常计数',()=>{
+ const data=sanitizedReport({paceStats:{wait:-1,tries:3,rejected:4,lines:'私聊',repeats:9,key:'记录'}});
+ assert.deepEqual(data.paceStats,{wait:0,tries:3,rejected:3,lines:0,repeats:0});
+ assert.deepEqual(sanitizedReport(data),data);
+});
+test('往期存档不记作零时长样本',()=>assert.equal(sanitizedReport({version:'0.19.7'}).paceStats,null));

@@ -50,7 +50,7 @@ function sealed(i){
  assert.equal(g.privateTalks(r,q)[0].lines[0].text,text);
  if(i%4===0){r.phase='ended';assert.equal(g.privateTalks(r,z).length,1)}
 }
-if(process.argv.includes('--sealed'))for(let i=0;i<100000;i++)sealed(i);
+if(process.argv.includes('--sealed'))for(let i=0;i<(process.argv.includes('--double')?200000:100000);i++)sealed(i);
 for(const h of g.ALL_HEROES)test('密谈边界 '+h.name,()=>{
  const {r,p,q,z,send}=desk();q.heroId=h.id;z.simulated=false;
  send(p,'invite',{target:q.id});

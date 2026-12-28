@@ -1362,3 +1362,9 @@ html:has(.war-dock){scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom
 .dispatch-report small{font-size:12px;color:#dac397}.dispatch-report b{color:#e3bd7b}
 .dispatch-report .roll-titles,.dispatch-report button{grid-column:1/-1}.dispatch-report details{font-size:13px;color:#ccc3ae}.dispatch-report summary{cursor:pointer}
 @media(max-width:400px){.dispatch-report{padding:10px;gap:5px}.dispatch-report strong{font-size:28px}.dispatch-report h3{font-size:18px}}
+
+
+@media(prefers-reduced-motion:no-preference){
+ .wrap .ledger.revealing .tally-track span{animation-delay:var(--call)}
+ .wrap .ledger.revealing .farewell,.wrap .ledger.revealing .parchment{animation-delay:calc(var(--verdict) + 160ms)}
+}
