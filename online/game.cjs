@@ -670,6 +670,7 @@ function deal(room,heroes){
   room.dealId = room.stepId;
   log(room, `第 ${room.gameNo} 局身份已发放。请私下看牌，${room.auto ? '全员确认后自动开启第一夜' : '等主持人开启第一夜'}。`);
 }
+const TIDES=['fog','drums','messenger','urgent','beacon','renew'];
 const WEATHER={
  fog:['大雾弥漫','首投只公布计数，次日或终局揭晓明细。'],
  urgent:['军情告急','本日军议限时缩短三分之一。'],
@@ -678,12 +679,15 @@ const WEATHER={
  league:['群雄会盟','每席今天可发起两次盟约。'],
  rumor:['营中流言','旧日原话重现，邀众人评议。'],
  fast:['兵贵神速','离间、制衡与共患难窗口减半。'],
- drums:['战鼓齐鸣','同票自辩额外增加一轮。']
+ drums:['战鼓齐鸣','同票自辩额外增加一轮。'],
+ messenger:['密使来访','每人可再主动发起一次密谈。'],
+ beacon:['烽火连营','今日首次点将质询不占发言名额。'],
+ renew:['盟书重订','双人盟约可提出一次解约，双方同意后免除履约义务。']
 };
 function eventsConfig(room,mode,keys){
- ensure(room.phase==='lobby'&&['classic','storm','custom'].includes(mode),'请在准备阶段选择玩法');
- const pool=mode==='custom'?keys:mode==='classic'?[]:Object.keys(WEATHER);
- ensure(Array.isArray(pool)&&pool.length<=8&&(mode!=='custom'||pool.length)&&new Set(pool).size===pool.length&&pool.every(k=>typeof k==='string'&&Object.hasOwn(WEATHER,k)),'请选择不同的有效事件');
+ ensure(room.phase==='lobby'&&['classic','storm','custom','tides'].includes(mode),'请在准备阶段选择玩法');
+ const pool=mode==='custom'?keys:mode==='classic'?[]:mode==='tides'?TIDES:Object.keys(WEATHER).slice(0,8);
+ ensure(Array.isArray(pool)&&pool.length<=Object.keys(WEATHER).length&&(mode!=='custom'||pool.length)&&new Set(pool).size===pool.length&&pool.every(k=>typeof k==='string'&&Object.hasOwn(WEATHER,k)),'请选择不同的有效事件');
  room.events={mode,keys:[...pool]};room.history=[];
  for(const p of room.players)if(!p.simulated)p.lobbyReady=false;
 }
@@ -1862,8 +1866,9 @@ function heroTitle(room, id) {
   return heroOf(room, p)?.name || p.name;
 }
 // 两阵营使用同一套公开口径。私下是否说谎只影响这一次陈述，不存入发言记录。
-function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation, topic, round, position, feeling}) {
+function publicSpeech({id, day, actor, kind, target, text, replyTo, askedBy, move, intent, respondsTo, citation, topic, round, position, feeling, freeQuestion}) {
   return {id, day, actor, kind: kind === 'defense' ? 'defense' : 'discussion', target: target ?? null, text,
+    ...(freeQuestion?{freeQuestion:true}:{}),
     ...(topic ? {topic,round,position} : {}),
     // Do not transmit the hidden gambit behind a public statement.
     ...(feeling ? {feeling} : {}),
@@ -2007,7 +2012,7 @@ function smartSpeeches(room) {
   }
 }
 function turnsUsed(speeches, id) {
-  return speeches.filter(s => s.askedBy === id || (s.actor === id && s.intent)).length;
+  return speeches.filter(s => s.askedBy === id || (s.actor === id && s.intent && !s.freeQuestion)).length;
 }
 
 function answerStatement(room, line) {
@@ -2269,9 +2274,10 @@ function interrogate(room,p,{target,key}){
  const called=getPlayer(room,target),lines=room.council.speeches;
  ensure(called.alive&&called!==p,'请选择其他存活者');
  const q=questionsFor(room,target).find(x=>x.key===key);
- ensure(q&&turnsUsed(lines,p.id)<turnLimit(room,p.id)&&!lines.some(s=>s.actor===p.id&&s.intent==='interrogate'&&s.target===target&&s.position===key),'问题已失效、重复或发言次数已用完');
+ const extra=room.weather?.key==='beacon'&&!lines.some(s=>s.actor===p.id&&s.freeQuestion);
+ ensure(q&&(extra||turnsUsed(lines,p.id)<turnLimit(room,p.id))&&!lines.some(s=>s.actor===p.id&&s.intent==='interrogate'&&s.target===target&&s.position===key),'问题已失效、重复或发言次数已用完');
  if(room.story&&p.id===room.ownerId)room.story.asked=true;
- const root={id:uid(),day:room.day,kind:'discussion',actor:p.id,intent:'interrogate',target,position:key,stance:0,text:heroTitle(room,target)+'，'+q.text};
+ const root={id:uid(),day:room.day,kind:'discussion',actor:p.id,intent:'interrogate',freeQuestion:extra,target,position:key,stance:0,text:heroTitle(room,target)+'，'+q.text};
  lines.push(root);
  if(!called.simulated||!room.smartBots)return;
  const scores=botSuspicion(room,called),risk=scores.get(q.target)||0;
@@ -3167,6 +3173,23 @@ function performAction(room, auth, data) {
     }
     case 'stratagem':ensure(!auth.host&&!data.actAs,'仅本人可发布口供');return stratagem(room,seat(),data);
     case 'propose':return propose(room,seat(),data);
+    case 'releasePact':{
+      const p=seat(),t=room.council?.pacts?.find(x=>x.id===data.id);
+      ensure(!auth.host&&!data.actAs&&room.phase==='discussion'&&room.weather?.key==='renew'&&p.alive&&
+        !p.simulated&&t?.status==='sealed'&&t.peer&&[t.peer,t.actor].includes(p.id),'无法协商解约');
+      if(!t.request){
+        ensure(data.answer==='ask','请先提出解约');
+        t.request=p.id;
+        const other=getPlayer(room,p.id===t.peer?t.actor:t.peer);
+        if(other.simulated&&!other.proxy)t.status=nature(other,room.day).trust>=4?'sealed':'released';
+        if(other.simulated&&!other.proxy)t.answered=true;
+      }else{
+        ensure(!t.answered&&t.request!==p.id&&['yes','no'].includes(data.answer),'仅另一方可以回应一次');
+        t.answered=true;if(data.answer==='yes')t.status='released';
+      }
+      log(room,heroTitle(room,p.id)+' · '+(t.status==='released'?'双方解约':t.answered?'维持原约':'提出解约'));
+      return;
+    }
     case 'answerPact':return answerPact(room,room.council?.pacts?.find(x=>x.id===data.id),seat(),data.accept);
     case 'debate':return debate(room,seat(),data);
     case 'confront':return confront(room,seat(),data);

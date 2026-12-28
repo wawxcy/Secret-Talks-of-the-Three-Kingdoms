@@ -77,3 +77,25 @@ test('禁言、首日和伪造引用均无法发布嫁祸',()=>{
  const {r,p,q}=desk();const act=kind=>g.action(r,{player:p},{type:'stratagem',target:q.id,kind});
  assert.throws(()=>act('frame'));assert.throws(()=>act('__proto__'));r.muted=[p.id];assert.throws(()=>act('report'));
 });
+
+for(const h of g.ALL_HEROES)test('纵横六变与密使 '+h.name,()=>{
+ const r=g.createAutoRoom('演练',true,true);g.eventsConfig(r,'tides');
+ assert.deepEqual(r.events.keys,['fog','drums','messenger','urgent','beacon','renew']);
+ g.eventsConfig(r,'classic');assert.equal(r.events.keys.length,0);
+ const x=desk();x.q.heroId=h.id;x.r.weather={key:'messenger'};
+ for(const target of [x.q.id,x.z.id])x.send(x.p,'invite',{target});
+ assert.throws(()=>x.send(x.p,'invite',{target:x.q.id}));
+});
+for(const answer of ['yes','no'])test('双方解约 '+answer,()=>{
+ const {r,p,q,z}=desk();z.simulated=false;r.weather={key:'renew'};
+ const pact={id:'a',actor:p.id,peer:q.id,target:z.id,kind:'joint',status:'sealed'};r.council.pacts=[pact];
+ const act=(a,answer)=>g.action(r,{player:a},{type:'releasePact',answer,id:'a'});
+ assert.throws(()=>act(z,'ask'));act(p,'ask');assert.throws(()=>act(p,'yes'));act(q,answer);
+ assert.equal(pact.status,answer==='yes'?'released':'sealed');assert.throws(()=>act(q,'yes'));
+});
+test('烽火连营首次质询免费',()=>{
+ const {r,p,q}=desk();r.weather={key:'beacon'};
+ r.council.speeches=Array.from({length:3},()=>({actor:p.id,intent:'probe'}));
+ const ask=key=>g.action(r,{player:p},{type:'interrogate',key,target:q.id});
+ ask('night');assert(r.council.speeches.at(-1).freeQuestion);assert.throws(()=>ask('pledge'));
+});

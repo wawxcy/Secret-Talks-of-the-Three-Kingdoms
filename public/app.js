@@ -1067,15 +1067,24 @@ const inCouncil = () => ['discussion','defense'].includes(state.phase);
 const moves = {ask:'追问依据', press:'问投谁', doubt:'公开质疑', support:'支持'};
 const intentions = {accuse:'指控', defend:'辩解', protect:'保人', rally:'拉票', expose:'揭穿', probe:'试探'};
 function myTurns() {
-  return state.council.speeches.filter(s => s.askedBy === state.you.id || (s.intent && s.actor === state.you.id));
+  return state.council.speeches.filter(s => s.askedBy === state.you.id || (s.intent && !s.freeQuestion && s.actor === state.you.id));
 }
 const treatyNames={ally:'请求结盟 · 共同保护',joint:'联合指控 · 同投一人',vouch:'公开担保 · 不投此人',turn:'策反试探 · 劝人改投'};
+function releaseButtons(t,me){
+ if(state.weather?.key!=='renew'||!t.peer||t.status!=='sealed'||![t.peer,t.actor].includes(me))return '';
+ if(t.answered)return ' · 维持原约';
+ if(t.request===me)return ' · 解约候复';
+ return (t.request?['yes','no']:['ask']).map(k=>'<button class="small" data-action="releasePact" data-id="'+t.id+'" data-answer="'+k+'">'+({yes:'同意解约',no:'维持原约',ask:'申请解约'})[k]+'</button>').join('');
+}
+function freeInquiry(){
+ return state.weather?.key==='beacon'&&!state.council.speeches.some(s=>s.actor===state.you.id&&s.freeQuestion);
+}
 function treaties(){
  if(state.phase!=='discussion')return '';
  const me=state.you?.id, can=person(me)?.alive&&!state.timerPausedAt;
  const pacts=state.council.pacts||[],f=currentForm(),kind=f.pactKind||'ally';
  const entries=pacts.map(x=>'<div class="parchment '+x.status+'"><b>'+esc(heroName(x.actor))+'</b>'+(x.peer?' 邀 '+esc(heroName(x.peer)):'')+' · '+treatyNames[x.kind].split(' · ')[0]+' · '+esc(heroName(x.target))+
- (can&&x.status==='pending'&&x.peer===me?'<div class="moves"><button class="ask" data-action="seal" data-id="'+esc(x.id)+'">应允</button><button class="ask" data-action="refuse" data-id="'+esc(x.id)+'">婉拒</button></div>':' <b>'+({sealed:'已立约',refused:'谢绝',pending:'待答复'})[x.status]+'</b>')+'</div>').join('');
+ (can&&x.status==='pending'&&x.peer===me?'<div class="moves"><button class="ask" data-action="seal" data-id="'+esc(x.id)+'">应允</button><button class="ask" data-action="refuse" data-id="'+esc(x.id)+'">婉拒</button></div>':' <b>'+({sealed:'已立约',refused:'谢绝',pending:'待答复',released:'已解约'})[x.status]+'</b>')+releaseButtons(x,me)+'</div>').join('');
  const ids=alive().map(p=>p.id).filter(id=>id!==me);
  const form=can&&!state.council.cards?.some(x=>x.key==='block'&&!x.denied&&x.ids[0]===me)&&myTurns().length<(state.turnLimit||3)&&pacts.filter(x=>x.actor===me).length<(state.treatyLimit||1)?'<div class="pact-form"><select aria-label="提议" data-field="pactKind">'+Object.entries(treatyNames).map(([k,v])=>'<option value="'+k+'" '+(k===kind?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
  (kind==='vouch'?'':'<select aria-label="邀请谁" data-field="pactPeer">'+optionList(ids,f.pactPeer,'邀请谁')+'</select>')+
@@ -2820,6 +2829,7 @@ document.addEventListener('click', async event => {
     case 'swapKit':return send({type});
     case 'rewind':return send({type,index:Number(b.dataset.index)});
     case 'kits':return send({type,on:!state.kits});
+    case 'releasePact':return send({type,id:b.dataset.id,answer:b.dataset.answer});
     case 'events':return send({type,mode:b.dataset.mode,keys:Array.from(document.querySelectorAll('.omen-pool input:checked'),e=>e.value)},'已调整玩法');
     case 'scheme':return send({type,mode:$('#scheme-mode').value,target:$('#scheme-target').value,previous:b.dataset.id||null});
     case 'answerScheme':return send({type,id:b.dataset.id,accept:b.dataset.answer==='yes'});
@@ -3039,7 +3049,7 @@ function pointSeat(id){
  const add=(k,label)=>options.push('<button class="secondary" data-pick="'+k+'">'+label+'</button>');
  for(const [k,label] of Object.entries({voteTarget:'选为投票目标',target1:'技能 · 第一目标',target2:'技能 · 第二目标',attackTarget:'夜袭目标',orderTarget:'军令状点名'}))if(legal(k))add(k,label);
  if(!me&&state.phase==='discussion'){
-   if(state.council.questions?.[id]?.length&&seat.alive&&myTurns().length<(state.turnLimit||3))add('interrogate','当面质询');
+   if(state.council.questions?.[id]?.length&&seat.alive&&(freeInquiry()||myTurns().length<(state.turnLimit||3)))add('interrogate','当面质询');
    if(field('intent')){add('accuse','质疑');add('protect','声援')}
    if(field('pactKind')){add('vouch','担保');add('ally','邀约结盟')}
  }
@@ -3193,7 +3203,7 @@ function askGeneral(id){
  const menu=document.createElement('dialog');menu.id='point-menu';
  $('#point-menu')?.remove();
  const questions=state.council.questions[id],step=roomClient.step(state);
- menu.innerHTML='<div class="panel-head"><h2>质询 · '+esc(heroName(id))+'</h2><button class="small">返回</button></div><p>选择一题当众发问。计入今日发言次数。</p>'+
+ menu.innerHTML='<div class="panel-head"><h2>质询 · '+esc(heroName(id))+'</h2><button class="small">返回</button></div><p>选择一题当众发问。'+(freeInquiry()?'本次免费质询。':'计入今日发言次数。')+'</p>'+
  questions.map(q=>'<button class="secondary wide inquiry" data-query="'+q.key+'">'+(q.key==='switch'?'前后异议 · ':'')+esc(q.text)+'</button>').join('');
  menu.onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;
@@ -3232,8 +3242,8 @@ function weatherSettings(){
  if(!state.eventList||state.training?.mission)return '';
  const mode=state.events.mode,keys=state.events.keys;
  const options=Object.entries(state.eventList).map(([key,[name,text]])=>'<label><input type="checkbox" value="'+key+'" '+(keys.includes(key)?'checked':'')+'> '+name+'<small>'+text+'</small></label>').join('');
- return '<section class="panel weather-setup"><h3>秘密锦囊 · '+(state.kits?'已启用':'未启用')+'</h3><p>每席一张，军议时使用。无懈可击自动生效。</p>'+(isHost()||isOwner()?'<button data-action="kits">'+(state.kits?'关闭':'开启')+'锦囊</button>':'')+'<h3>战场风云 · '+({classic:'经典模式',storm:'风云模式',custom:'自定义'})[mode]+'</h3><p class="tiny">每局最多两次，不重复。单人挑战沿用原关卡规则。</p>'+
- (isHost()||isOwner()?'<div class="button-row"><button data-action="events" data-mode="classic">经典模式</button><button data-action="events" data-mode="storm">风云模式</button></div><details class="omen-pool"><summary>自选事件</summary>'+options+'<button data-action="events" data-mode="custom">应用所选</button></details>':keys.map(k=>state.eventList[k][0]).join(' · '))+'</section>';
+ return '<section class="panel weather-setup"><h3>秘密锦囊 · '+(state.kits?'已启用':'未启用')+'</h3><p>每席一张，军议时使用。无懈可击自动生效。</p>'+(isHost()||isOwner()?'<button data-action="kits">'+(state.kits?'关闭':'开启')+'锦囊</button>':'')+'<h3>战场风云 · '+({classic:'经典模式',storm:'风云模式',tides:'纵横六变',custom:'自定义'})[mode]+'</h3><p class="tiny">每局最多两次，不重复。六变包含大雾、加辩、密使、限时、质询与解约。单人挑战沿用原关卡规则。</p>'+
+ (isHost()||isOwner()?'<div class="button-row"><button data-action="events" data-mode="classic">经典模式</button><button data-action="events" data-mode="storm">风云模式</button><button data-action="events" data-mode="tides">纵横六变</button></div><details class="omen-pool"><summary>自选事件</summary>'+options+'<button data-action="events" data-mode="custom">应用所选</button></details>':keys.map(k=>state.eventList[k][0]).join(' · '))+'</section>';
 }
 function weatherCard(){
  if(!state.eventList||!state.weather&&!state.omens?.length)return '';
